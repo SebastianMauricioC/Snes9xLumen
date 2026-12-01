@@ -94,6 +94,7 @@ static ss_instance_t * _ss_instance_list[SS_MAX_DEV];
 		//Search for Sixaxis and DualShock3 controllers
 		uint8_t i;
 		usb_device_entry *de;
+		int opened = 0;
 		for(i = 0; i < usb_dev_count; i++)
 		{
 			de = &usb_dev_entry_list[i];
@@ -107,12 +108,20 @@ static ss_instance_t * _ss_instance_list[SS_MAX_DEV];
 						if(USB_OpenDevice(de->device_id, SS_VENDOR_ID, SS_PRODUCT_ID, &ss->fd) < 0)
 						{
 							ss_debug_printf("Could not open the controller. fd: %i\n", ss->fd);
-							goto exit_close;
+							return 0;	// nothing was opened: nothing to close
 						}
 						ss->dev_id = de->device_id;
+						opened = 1;
+						break;
 				}
 			}
 		}
+		//No DS3 found (other USB HID devices, e.g. a DualShock 4, may be
+		//plugged in). Without this, the code below set up removal
+		//notifications, sent the operational mode request and closed an fd
+		//that was never opened, every frame, for any non-DS3 HID device.
+		if(!opened)
+			return -3;
 		//Now the device is opened, so we have to set the disconnect callback
 		if(USB_DeviceRemovalNotifyAsync(ss->fd, &_ss_disconnect_cb, (void *)ss) < 0)
 		{
