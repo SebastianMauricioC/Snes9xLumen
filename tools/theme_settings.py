@@ -76,6 +76,21 @@ def tile(kind, size=40):
     return finish(img, size, size)
 
 
+def layout_icon(size=20):
+    """The Layout button glyph: a 2x2 grid of rounded squares, black like the
+    other 20x20 menu icons (icon_settings, icon_home)."""
+    img = canvas(size, size)
+    d = ImageDraw.Draw(img)
+    cell, gap = 8 * S, 2 * S
+    x0 = (size * S - (2 * cell + gap)) / 2
+    for r in range(2):
+        for c in range(2):
+            x = x0 + c * (cell + gap)
+            y = x0 + r * (cell + gap)
+            d.rounded_rectangle([x, y, x + cell, y + cell], 2 * S, fill=(0, 0, 0, 255))
+    return finish(img, size, size)
+
+
 def chevron(w, h, color):
     img = canvas(w, h)
     d = ImageDraw.Draw(img)
@@ -129,6 +144,7 @@ def build():
     out["cover_card_square_over.png"] = cover_card(168, 168, True)
     out["cover_card_wide.png"] = cover_card(168, 124, False)
     out["cover_card_wide_over.png"] = cover_card(168, 124, True)
+    out["icon_layout.png"] = layout_icon()
     return out
 
 

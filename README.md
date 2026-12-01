@@ -13,9 +13,10 @@ Snes9x Lumen by Sebastián Mauricio Cabrera ([SebastianMauricioC](https://github
 
 ## What's new in Snes9x Lumen
 
-- **A new light menu**, with three layouts (Settings > Menu > Menu Layout):
+- **A new light menu**, with three layouts, switched with the **Layout** button
+  next to Settings (or Settings > Menu > Menu Layout). Console is the default:
   - **Sidebar**: the game list with a navigation sidebar and a preview.
-  - **Console**: a row of cover cards with round buttons, like a console home screen.
+  - **Console**: three big cover cards with round buttons, like a console home screen.
   - **Classic**: the original Snes9x RX screen.
 - **Online preview images**: press **Plus** (GameCube: Y) on the game list to
   download the image the preview shows (Minus switches it): box covers,

@@ -1091,6 +1091,15 @@ static int OpenBrowserSelection()
 	return MENU_NONE;
 }
 
+// The Layout button of the game screens: the next layout (Sidebar, Console,
+// Classic), saved, and the game screen built again with it.
+static int CycleLayout()
+{
+	GCSettings.MenuLayout = (GCSettings.MenuLayout + 1) % MENU_LAYOUT_COUNT;
+	SavePrefs(SILENT);
+	return MENU_GAMESELECTION;
+}
+
 static void RestoreDefaultChrome()
 {
 	bgTopImg->SetVisible(true);
@@ -1158,10 +1167,12 @@ static int MenuGameSelectionSidebar()
 	gamesItem.btn.SetSelectable(false);
 	SidebarItem settingsItem(&itemData, &itemOverData, &iconSettings, "Settings", 156, false);
 	SidebarItem creditsItem(&itemData, &itemOverData, NULL, "Credits", 202, false);
+	GuiImageData iconLayout(icon_layout_png);
+	SidebarItem layoutItem(&itemData, &itemOverData, &iconLayout, "Layout", 248, false);
 	SidebarItem exitItem(&itemData, &itemOverData, &iconHome, "Exit", -36, true);
 	exitItem.btn.SetTrigger(&trigHome);
-	SidebarItem *items[] = { &settingsItem, &creditsItem, &exitItem };
-	for(i=0; i < 3; i++)
+	SidebarItem *items[] = { &settingsItem, &creditsItem, &layoutItem, &exitItem };
+	for(i=0; i < 4; i++)
 	{
 		items[i]->btn.SetSoundOver(&btnSoundOver);
 		items[i]->btn.SetSoundClick(&btnSoundClick);
@@ -1172,6 +1183,7 @@ static int MenuGameSelectionSidebar()
 	navWindow.Append(&gamesItem.btn);
 	navWindow.Append(&settingsItem.btn);
 	navWindow.Append(&creditsItem.btn);
+	navWindow.Append(&layoutItem.btn);
 	navWindow.Append(&exitItem.btn);
 
 	GuiText titleTxt("Choose Game", 26, colText);
@@ -1316,6 +1328,8 @@ static int MenuGameSelectionSidebar()
 			creditsItem.btn.ResetState();
 			showCredits = true;
 		}
+		else if(layoutItem.btn.GetState() == STATE_CLICKED)
+			menu = CycleLayout();
 		else if(bgPreviewBtn.GetState() == STATE_CLICKED)
 		{
 			GCSettings.PreviewImage = (GCSettings.PreviewImage + 1) % 3;
@@ -1356,7 +1370,7 @@ struct RoundButton
 		: img(bg), imgOver(bgOver), icon(iconData), label(text, 16, colMuted), btn(bg->GetWidth(), bg->GetHeight())
 	{
 		btn.SetAlignment(ALIGN_CENTRE, ALIGN_BOTTOM);
-		btn.SetPosition(x, -48);
+		btn.SetPosition(x, -40);
 		btn.SetImage(&img);
 		btn.SetImageOver(&imgOver);
 		icon.SetAlignment(ALIGN_CENTRE, ALIGN_MIDDLE);
@@ -1395,36 +1409,38 @@ static int MenuGameSelectionConsole()
 
 	GuiText sectionTxt("Choose Game", 18, colMuted);
 	sectionTxt.SetAlignment(ALIGN_LEFT, ALIGN_TOP);
-	sectionTxt.SetPosition(44, 96);
+	sectionTxt.SetPosition(44, 92);
 	sectionTxt.SetMaxWidth(400);
 
 	GuiText countTxt(NULL, 18, colMuted);
 	countTxt.SetAlignment(ALIGN_RIGHT, ALIGN_TOP);
-	countTxt.SetPosition(-44, 96);
+	countTxt.SetPosition(-44, 92);
 
 	GuiCoverBrowser coverBrowser(608, 212);
 	coverBrowser.SetAlignment(ALIGN_CENTRE, ALIGN_TOP);
-	coverBrowser.SetPosition(0, 118);
+	coverBrowser.SetPosition(0, 112);
 	ResetBrowser();
 
 	GuiText nameTxt(NULL, 24, colText);
 	nameTxt.SetAlignment(ALIGN_CENTRE, ALIGN_TOP);
-	nameTxt.SetPosition(0, 340);
+	nameTxt.SetPosition(0, 330);   // centred between the cards and the round buttons
 	nameTxt.SetMaxWidth(560);
 
-	RoundButton gamesBtn(&roundData, &roundOverData, &iconFolder, "Folder up", -100);
-	RoundButton settingsBtn(&roundData, &roundOverData, &iconSettings, "Settings", 0);
-	RoundButton exitBtn(&roundData, &roundOverData, &iconHome, "Exit", 100);
+	GuiImageData iconLayout(icon_layout_png);
+	RoundButton gamesBtn(&roundData, &roundOverData, &iconFolder, "Folder up", -165);
+	RoundButton settingsBtn(&roundData, &roundOverData, &iconSettings, "Settings", -55);
+	RoundButton layoutBtn(&roundData, &roundOverData, &iconLayout, "Layout", 55);
+	RoundButton exitBtn(&roundData, &roundOverData, &iconHome, "Exit", 165);
 	exitBtn.btn.SetTrigger(&trigHome);
-	RoundButton *round[] = { &gamesBtn, &settingsBtn, &exitBtn };
-	for(i=0; i < 3; i++)
+	RoundButton *round[] = { &gamesBtn, &settingsBtn, &layoutBtn, &exitBtn };
+	for(i=0; i < 4; i++)
 	{
 		round[i]->btn.SetSoundOver(&btnSoundOver);
 		round[i]->btn.SetSoundClick(&btnSoundClick);
 	}
 
 	GuiWindow buttonWindow(screenwidth, screenheight);
-	for(i=0; i < 3; i++)
+	for(i=0; i < 4; i++)
 		buttonWindow.Append(&round[i]->btn);
 	GuiTrigger trigCovers;   // Plus: download covers
 	trigCovers.SetButtonOnlyTrigger(-1, WPAD_BUTTON_PLUS | WPAD_CLASSIC_BUTTON_PLUS, PAD_BUTTON_Y, WIIDRC_BUTTON_PLUS);
@@ -1592,6 +1608,8 @@ static int MenuGameSelectionConsole()
 
 		if(settingsBtn.btn.GetState() == STATE_CLICKED)
 			menu = MENU_SETTINGS;
+		else if(layoutBtn.btn.GetState() == STATE_CLICKED)
+			menu = CycleLayout();
 		else if(exitBtn.btn.GetState() == STATE_CLICKED)
 			ExitRequested = 1;
 		else if(gamesBtn.btn.GetState() == STATE_CLICKED)
@@ -1660,8 +1678,12 @@ static int MenuGameSelectionClassic()
 	GuiSound btnSoundClick(button_click_pcm, button_click_pcm_size, SOUND_PCM);
 	GuiImageData iconHome(icon_home_png);
 	GuiImageData iconSettings(icon_settings_png);
-	GuiImageData btnOutline(button_long_png);
-	GuiImageData btnOutlineOver(button_long_over_png);
+	// three buttons at the bottom: Settings, Layout, Exit
+	GuiImageData btnOutline(button_png);
+	GuiImageData btnOutlineOver(button_over_png);
+	GuiImageData btnShort(button_short_png);
+	GuiImageData btnShortOver(button_short_over_png);
+	GuiImageData iconLayout(icon_layout_png);
 	GuiImageData bgPreviewImg(bg_preview_png);
 
 	GuiTrigger trigHome;
@@ -1675,7 +1697,7 @@ static int MenuGameSelectionClassic()
 	GuiImage settingsBtnImgOver(&btnOutlineOver);
 	GuiButton settingsBtn(btnOutline.GetWidth(), btnOutline.GetHeight());
 	settingsBtn.SetAlignment(ALIGN_LEFT, ALIGN_BOTTOM);
-	settingsBtn.SetPosition(90, -35);
+	settingsBtn.SetPosition(34, -35);
 	settingsBtn.SetLabel(&settingsBtnTxt);
 	settingsBtn.SetIcon(&settingsBtnIcon);
 	settingsBtn.SetImage(&settingsBtnImg);
@@ -1694,7 +1716,7 @@ static int MenuGameSelectionClassic()
 	GuiImage exitBtnImgOver(&btnOutlineOver);
 	GuiButton exitBtn(btnOutline.GetWidth(), btnOutline.GetHeight());
 	exitBtn.SetAlignment(ALIGN_RIGHT, ALIGN_BOTTOM);
-	exitBtn.SetPosition(-90, -35);
+	exitBtn.SetPosition(-34, -35);
 	exitBtn.SetLabel(&exitBtnTxt);
 	exitBtn.SetIcon(&exitBtnIcon);
 	exitBtn.SetImage(&exitBtnImg);
@@ -1706,8 +1728,28 @@ static int MenuGameSelectionClassic()
 	exitBtn.SetTrigger(&trigHome);
 	exitBtn.SetEffectGrow();
 
+	GuiText layoutBtnTxt("Layout", 22, (GXColor){0, 0, 0, 255});
+	GuiImage layoutBtnIcon(&iconLayout);
+	layoutBtnIcon.SetAlignment(ALIGN_LEFT, ALIGN_MIDDLE);
+	layoutBtnIcon.SetPosition(14,0);
+	GuiImage layoutBtnImg(&btnShort);
+	GuiImage layoutBtnImgOver(&btnShortOver);
+	GuiButton layoutBtn(btnShort.GetWidth(), btnShort.GetHeight());
+	layoutBtn.SetAlignment(ALIGN_CENTRE, ALIGN_BOTTOM);
+	layoutBtn.SetPosition(0, -35);
+	layoutBtn.SetLabel(&layoutBtnTxt);
+	layoutBtn.SetIcon(&layoutBtnIcon);
+	layoutBtn.SetImage(&layoutBtnImg);
+	layoutBtn.SetImageOver(&layoutBtnImgOver);
+	layoutBtn.SetSoundOver(&btnSoundOver);
+	layoutBtn.SetSoundClick(&btnSoundClick);
+	layoutBtn.SetTrigger(trigA);
+	layoutBtn.SetTrigger(trig2);
+	layoutBtn.SetEffectGrow();
+
 	GuiWindow buttonWindow(screenwidth, screenheight);
 	buttonWindow.Append(&settingsBtn);
+	buttonWindow.Append(&layoutBtn);
 	buttonWindow.Append(&exitBtn);
 
 	GuiFileBrowser gameBrowser(330, 268);
@@ -1841,6 +1883,8 @@ static int MenuGameSelectionClassic()
 
 		if(settingsBtn.GetState() == STATE_CLICKED)
 			menu = MENU_SETTINGS;
+		else if(layoutBtn.GetState() == STATE_CLICKED)
+			menu = CycleLayout();
 		else if(exitBtn.GetState() == STATE_CLICKED)
 			ExitRequested = 1;
 		else if(bgPreviewBtn.GetState() == STATE_CLICKED)

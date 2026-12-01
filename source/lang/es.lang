@@ -1188,3 +1188,6 @@ msgstr "No se encontró nada para este juego."
 
 msgid "Downloaded: %d. Not found: %d."
 msgstr "Descargadas: %d. No encontradas: %d."
+
+msgid "Layout"
+msgstr "Diseño"

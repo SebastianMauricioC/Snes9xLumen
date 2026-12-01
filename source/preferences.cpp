@@ -437,7 +437,7 @@ void FixInvalidSettings()
 	if(!(GCSettings.yshift > -50 && GCSettings.yshift < 50))
 		GCSettings.yshift = 0;
 	if(GCSettings.MenuLayout < 0 || GCSettings.MenuLayout >= MENU_LAYOUT_COUNT)
-		GCSettings.MenuLayout = MENU_LAYOUT_SIDEBAR;
+		GCSettings.MenuLayout = MENU_LAYOUT_CONSOLE;
 	if(!(GCSettings.MusicVolume >= 0 && GCSettings.MusicVolume <= 100))
 		GCSettings.MusicVolume = 20;
 	if(!(GCSettings.SFXVolume >= 0 && GCSettings.SFXVolume <= 100))
@@ -495,7 +495,7 @@ DefaultSettings ()
 	GCSettings.DisplayVM = 0; // Disabled by default
 	GCSettings.PreviewImage = 0;
 	GCSettings.HideSRAMSaving = 0;
-	GCSettings.MenuLayout = MENU_LAYOUT_SIDEBAR;
+	GCSettings.MenuLayout = MENU_LAYOUT_CONSOLE;
 
 #ifdef HW_RVL
 	GCSettings.language = CONF_GetLanguage();

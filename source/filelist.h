@@ -294,6 +294,8 @@ extern const u8		button_round_over_png[];
 extern const u32	button_round_over_png_size;
 
 // restyled settings screens
+extern const u8		icon_layout_png[];
+extern const u32	icon_layout_png_size;
 extern const u8		bg_preview_small_square_png[];
 extern const u32	bg_preview_small_square_png_size;
 extern const u8		bg_preview_small_wide_png[];
