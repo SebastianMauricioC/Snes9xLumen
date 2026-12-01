@@ -1,3 +1,21 @@
+> **This is a fork of [niuus/Snes9xRX](https://github.com/niuus/Snes9xRX).**
+>
+> ## What's different in this fork
+>
+> - **Generic USB controllers, like in Nintendont.** 42 controllers and adapters
+>   from Nintendont's list are built in (DualShock 4 v2, DualSense, Wii U GameCube
+>   adapter, Mayflash, Logitech, 8BitDo...). Each one works as the GameCube
+>   controller of its player, in the menus and in games, up to 4 players.
+> - **Nintendont's ini files are read as is** (`controllers/VID_PID.ini`,
+>   `controller.ini`, on SD or USB) to add or change a controller.
+> - **Menu button on USB pads:** the config's `Power` key (Share on a DualShock 4).
+> - **Fixed:** a crash with any non-DS3 USB controller plugged in (the DualShock 3
+>   driver used a device it never opened, every frame).
+> - The Credits screen shows the USB controllers status. GitHub Actions builds the
+>   `.dol`.
+>
+> Details: [docs/USB_Controllers.md](docs/USB_Controllers.md).
+
 # Snes9x RX
 https://github.com/niuus/snes9xrx/
 
