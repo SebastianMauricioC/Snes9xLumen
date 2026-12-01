@@ -1,0 +1,32 @@
+name: Build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  wii:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build (libogc2 image, same as the nightly builds)
+        run: |
+          docker run --rm -v "$PWD:/repo" ghcr.io/extremscorner/libogc2:latest sh /repo/tools/docker_build.sh
+      - name: Package for the SD card
+        run: |
+          mkdir -p dist/apps/Snes9xRX
+          cp hbc/* dist/apps/Snes9xRX/
+          cp executables/snes9xrx-wii.dol dist/apps/Snes9xRX/boot.dol
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Snes9xRX-wii
+          path: dist/
+  host-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: USB controller config test
+        run: |
+          gcc -Wall -DHID_CONFIG_HOST_TEST -Isource/utils -o test_hidconfig host_tests/test_hidconfig.c source/utils/hidconfig.c
+          ./test_hidconfig controllers
