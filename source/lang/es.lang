@@ -938,7 +938,7 @@ msgid "Wiimote"
 msgstr "Wiimote"
 
 msgid "Wiimote Orientation"
-msgstr "Orientation de la Wiimote"
+msgstr "Orientación del Wiimote"
 
 msgid "Wii U Pro Controller"
 msgstr "Control Wii U Pro"
@@ -951,3 +951,132 @@ msgstr "Nintendo Zapper"
 
 msgid "Zapper Crosshair"
 msgstr "Retícula del Zapper"
+
+msgid "Turbo Mode"
+msgstr "Modo Turbo"
+
+msgid "Turbo Mode Button"
+msgstr "Botón de Modo Turbo"
+
+msgid "Menu Toggle"
+msgstr "Abrir el Menú"
+
+msgid "Map YXBA to Right Stick"
+msgstr "Asignar YXBA al Stick Derecho"
+
+msgid "Aspect Ratio"
+msgstr "Relación de Aspecto"
+
+msgid "SNES Hi-Res Mode"
+msgstr "Modo Alta Resolución SNES"
+
+msgid "Frame Skipping"
+msgstr "Salto de Cuadros"
+
+msgid "Stereo Reverse"
+msgstr "Invertir Estéreo"
+
+msgid "Interpolation Filter"
+msgstr "Filtro de Interpolación"
+
+msgid "Super FX Overclock"
+msgstr "Overclock Super FX"
+
+msgid "SNES CPU Overclock"
+msgstr "Overclock CPU SNES"
+
+msgid "Sprites Per-Line Limit"
+msgstr "Límite de Sprites por Línea"
+
+msgid "Append 'Auto' to .SRM files"
+msgstr "Añadir 'Auto' a los archivos .SRM"
+
+msgid "Menu Music Volume"
+msgstr "Volumen de Música del Menú"
+
+msgid "Menu Effects Volume"
+msgstr "Volumen de Efectos del Menú"
+
+msgid "Hide New SRAM button"
+msgstr "Ocultar botón Nueva SRAM"
+
+msgid "Menu Layout"
+msgstr "Diseño del Menú"
+
+msgid "Sidebar"
+msgstr "Barra Lateral"
+
+msgid "Console"
+msgstr "Consola"
+
+msgid "Classic"
+msgstr "Clásico"
+
+msgid "Folder up"
+msgstr "Subir"
+
+msgid "Games"
+msgstr "Juegos"
+
+msgid "Coding & artwork"
+msgstr "Programación y gráficos"
+
+msgid "Logotype"
+msgstr "Logotipo"
+
+msgid "A: Open     Minus: Change preview"
+msgstr "A: Abrir     Menos: Cambiar vista previa"
+
+msgid "Screenshot"
+msgstr "Captura de Pantalla"
+
+msgid "Emulator Hacks"
+msgstr "Hacks del Emulador"
+
+msgid "Other Mappings"
+msgstr "Otros Controles"
+
+msgid "Game Settings - Emulator Hacks"
+msgstr "Configuraciones - Hacks del Emulador"
+
+msgid "Unsupported language!"
+msgstr "¡Idioma no soportado!"
+
+msgid "Default (Right Stick)"
+msgstr "Por Defecto (Stick Derecho)"
+
+msgid "Default (All Enabled)"
+msgstr "Por Defecto (Todo Habilitado)"
+
+msgid "Unfiltered (Raw pixels)"
+msgstr "Sin Filtro (Píxeles Puros)"
+
+msgid "16:9 correction"
+msgstr "Corrección 16:9"
+
+msgid "Auto (Recommended)"
+msgstr "Auto (Recomendado)"
+
+msgid "Progressive (576p)"
+msgstr "Progresivo (576p)"
+
+msgid "Low"
+msgstr "Bajo"
+
+msgid "Medium"
+msgstr "Medio"
+
+msgid "Max"
+msgstr "Máximo"
+
+msgid "Power Off Wii"
+msgstr "Apagar la Wii"
+
+msgid "Chinese (Simplified)"
+msgstr "Chino (Simplificado)"
+
+msgid "Chinese (Traditional)"
+msgstr "Chino (Tradicional)"
+
+msgid "Based on Snes9x RX: https://github.com/niuus/Snes9xRX/"
+msgstr "Basado en Snes9x RX: https://github.com/niuus/Snes9xRX/"

@@ -11,6 +11,8 @@
  ***************************************************************************/
 
 #include <gccore.h>
+#include <time.h>
+#include <ogc/lwp_watchdog.h>
 #include <ogcsys.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -98,6 +100,13 @@ static int mapMenuCtrlSNES = 0;
 
 static lwp_t guithread = LWP_THREAD_NULL;
 static lwp_t progressthread = LWP_THREAD_NULL;
+// Own stacks: with a NULL stack, libogc 2.3.1 gives a thread only 8 KB, taken
+// from the same kernel heap as the Wiimote driver's buffers. The GUI thread
+// (pad polling and drawing) needs about 19 KB, so it overflowed into that
+// heap: scrambled Nunchuk calibration (menu selection drifting away from the
+// pointer) and crashes in the Wiimote handshake.
+static u8 guistack[64*1024] ATTRIBUTE_ALIGN(32);
+static u8 progressstack[32*1024] ATTRIBUTE_ALIGN(32);
 static bool guiHalt = true;
 static int showProgress = 0;
 
@@ -235,7 +244,7 @@ WindowPrompt(const char *title, const char *msg, const char *btn1Label, const ch
 	GuiImageData dialogBox(dialogue_box_png);
 	GuiImage dialogBoxImg(&dialogBox);
 
-	GuiText titleTxt(title, 26, (GXColor){70, 70, 10, 255});
+	GuiText titleTxt(title, 26, (GXColor){30, 136, 229, 255});
 	titleTxt.SetAlignment(ALIGN_CENTRE, ALIGN_TOP);
 	titleTxt.SetPosition(0,14);
 	GuiText msgTxt(msg, 26, (GXColor){0, 0, 0, 255});
@@ -335,6 +344,7 @@ WindowPrompt(const char *title, const char *msg, const char *btn1Label, const ch
  *
  * Primary thread to allow GUI to respond to state changes, and draws GUI
  ***************************************************************************/
+
 static void *
 UpdateGUI (void *arg)
 {
@@ -428,7 +438,7 @@ ProgressWindow(char *title, char *msg)
 	throbberImg.SetAlignment(ALIGN_CENTRE, ALIGN_MIDDLE);
 	throbberImg.SetPosition(0, 40);
 
-	GuiText titleTxt(title, 26, (GXColor){70, 70, 10, 255});
+	GuiText titleTxt(title, 26, (GXColor){30, 136, 229, 255});
 	titleTxt.SetAlignment(ALIGN_CENTRE, ALIGN_TOP);
 	titleTxt.SetPosition(0,14);
 	GuiText msgTxt(msg, 26, (GXColor){0, 0, 0, 255});
@@ -530,8 +540,8 @@ static void * ProgressThread (void *arg)
 void
 InitGUIThreads()
 {
-	LWP_CreateThread (&guithread, UpdateGUI, NULL, NULL, 0, 70);
-	LWP_CreateThread (&progressthread, ProgressThread, NULL, NULL, 0, 40);
+	LWP_CreateThread (&guithread, UpdateGUI, NULL, guistack, sizeof(guistack), 70);
+	LWP_CreateThread (&progressthread, ProgressThread, NULL, progressstack, sizeof(progressstack), 40);
 }
 
 /****************************************************************************
@@ -747,7 +757,7 @@ SettingWindow(const char * title, GuiWindow * w)
 	GuiImageData dialogBox(dialogue_box_png);
 	GuiImage dialogBoxImg(&dialogBox);
 
-	GuiText titleTxt(title, 26, (GXColor){70, 70, 10, 255});
+	GuiText titleTxt(title, 26, (GXColor){30, 136, 229, 255});
 	titleTxt.SetAlignment(ALIGN_CENTRE, ALIGN_TOP);
 	titleTxt.SetPosition(0,14);
 
@@ -844,7 +854,7 @@ static void WindowCredits(void * ptr)
 	txt[i] = new GuiText("Credits", 28, (GXColor){0, 0, 0, 255});
 	txt[i]->SetAlignment(ALIGN_CENTRE, ALIGN_TOP); txt[i]->SetPosition(0,y); i++; y+=32;
 
-	txt[i] = new GuiText("Official Site: https://github.com/niuus/Snes9xRX/", 18, (GXColor){0, 0, 0, 255});
+	txt[i] = new GuiText("Based on Snes9x RX: https://github.com/niuus/Snes9xRX/", 18, (GXColor){0, 0, 0, 255});
 	txt[i]->SetAlignment(ALIGN_CENTRE, ALIGN_TOP); txt[i]->SetPosition(0,y); i++; y+=40;
 
 	GuiText::SetPresets(18, (GXColor){0, 0, 0, 255}, 0, FTGX_JUSTIFY_LEFT | FTGX_ALIGN_TOP, ALIGN_LEFT, ALIGN_TOP);
@@ -991,13 +1001,561 @@ static char* getImageFolder()
 	}
 }
 
+/****************************************************************************
+ * Menu layouts (Settings > Menu > Menu Layout)
+ *
+ * Sidebar: navigation panel on the left, game list and preview on the right.
+ * Console: top bar with clock, a row of covers, round shortcut buttons.
+ * Classic: the original Snes9x RX screen (MenuGameSelectionClassic).
+ ***************************************************************************/
+static const GXColor colText  = (GXColor){43, 47, 54, 255};
+static const GXColor colMuted = (GXColor){120, 128, 140, 255};
+
+#define BROWSER_FOLDER_CHANGED 1000
+
+// Opens the selected folder or loads the selected game (same steps as the
+// classic screen). Returns MENU_EXIT when a game was loaded,
+// MENU_GAMESELECTION to rebuild the screen, BROWSER_FOLDER_CHANGED (the GUI
+// is halted: reset the browser widget, then ResumeGui) or MENU_NONE.
+static int OpenBrowserSelection()
+{
+	if(browserList[browser.selIndex].isdir || IsSz())
+	{
+		HaltGui();
+		if(BrowserChangeFolder())
+			return BROWSER_FOLDER_CHANGED;
+		return MENU_GAMESELECTION;
+	}
+
+	mainWindow->SetState(STATE_DISABLED);
+	SavePrefs(SILENT);
+	if(BrowserLoadFile())
+		return MENU_EXIT;
+	mainWindow->SetState(STATE_DEFAULT);
+	return MENU_NONE;
+}
+
+static void RestoreDefaultChrome()
+{
+	bgTopImg->SetVisible(true);
+	bgBottomImg->SetVisible(true);
+	btnLogo->SetAlignment(ALIGN_RIGHT, ALIGN_TOP);
+	btnLogo->SetPosition(-50, 24);
+}
+
+// A navigation entry of the sidebar: 136x40, icon and label.
+struct SidebarItem
+{
+	GuiImage img, imgOver;
+	GuiImage *icon;
+	GuiText label;
+	GuiButton btn;
+
+	SidebarItem(GuiImageData *bg, GuiImageData *bgOver, GuiImageData *iconData, const char *text, int y, bool bottom)
+		: img(bg), imgOver(bgOver), icon(NULL), label(text, 18, colText), btn(bg->GetWidth(), bg->GetHeight())
+	{
+		btn.SetAlignment(ALIGN_LEFT, bottom ? ALIGN_BOTTOM : ALIGN_TOP);
+		btn.SetPosition(12, y);
+		btn.SetImage(&img);
+		btn.SetImageOver(&imgOver);
+		label.SetAlignment(ALIGN_LEFT, ALIGN_MIDDLE);
+		label.SetPosition(46, 0);
+		label.SetMaxWidth(bg->GetWidth() - 50);   // long translations are cut, not drawn past the sidebar
+		btn.SetLabel(&label);
+		if(iconData)
+		{
+			icon = new GuiImage(iconData);
+			icon->SetAlignment(ALIGN_LEFT, ALIGN_MIDDLE);
+			icon->SetPosition(16 + (24 - iconData->GetWidth()) / 2, 0);
+			btn.SetIcon(icon);
+		}
+		btn.SetTrigger(trigA);
+		btn.SetTrigger(trig2);
+	}
+	~SidebarItem() { delete icon; }
+};
+
+static int MenuGameSelectionSidebar()
+{
+	int menu = MENU_NONE;
+	int i;
+
+	GuiSound btnSoundOver(button_over_pcm, button_over_pcm_size, SOUND_PCM);
+	GuiSound btnSoundClick(button_click_pcm, button_click_pcm_size, SOUND_PCM);
+	GuiImageData sidebarData(sidebar_png);
+	GuiImageData itemData(sidebar_item_png);
+	GuiImageData itemOverData(sidebar_item_over_png);
+	GuiImageData itemActiveData(sidebar_item_active_png);
+	GuiImageData iconFolder(icon_folder_png);
+	GuiImageData iconSettings(icon_settings_png);
+	GuiImageData iconHome(icon_home_png);
+	GuiImageData previewData(bg_preview_small_png);
+
+	GuiImage sidebarImg(&sidebarData);
+	sidebarImg.SetAlignment(ALIGN_LEFT, ALIGN_TOP);
+
+	GuiTrigger trigHome;
+	trigHome.SetButtonOnlyTrigger(-1, WPAD_BUTTON_HOME | WPAD_CLASSIC_BUTTON_HOME, 0, WIIDRC_BUTTON_HOME);
+
+	SidebarItem gamesItem(&itemActiveData, &itemActiveData, &iconFolder, "Games", 110, false);
+	gamesItem.btn.SetClickable(false);
+	gamesItem.btn.SetSelectable(false);
+	SidebarItem settingsItem(&itemData, &itemOverData, &iconSettings, "Settings", 156, false);
+	SidebarItem creditsItem(&itemData, &itemOverData, NULL, "Credits", 202, false);
+	SidebarItem exitItem(&itemData, &itemOverData, &iconHome, "Exit", -36, true);
+	exitItem.btn.SetTrigger(&trigHome);
+	SidebarItem *items[] = { &settingsItem, &creditsItem, &exitItem };
+	for(i=0; i < 3; i++)
+	{
+		items[i]->btn.SetSoundOver(&btnSoundOver);
+		items[i]->btn.SetSoundClick(&btnSoundClick);
+	}
+
+	GuiWindow navWindow(screenwidth, screenheight);
+	navWindow.Append(&sidebarImg);
+	navWindow.Append(&gamesItem.btn);
+	navWindow.Append(&settingsItem.btn);
+	navWindow.Append(&creditsItem.btn);
+	navWindow.Append(&exitItem.btn);
+
+	GuiText titleTxt("Choose Game", 26, colText);
+	titleTxt.SetAlignment(ALIGN_LEFT, ALIGN_TOP);
+	titleTxt.SetPosition(180, 36);
+	titleTxt.SetMaxWidth(300);
+
+	GuiText hintTxt("A: Open     Minus: Change preview", 16, colMuted);
+	hintTxt.SetAlignment(ALIGN_LEFT, ALIGN_BOTTOM);
+	hintTxt.SetPosition(180, -44);
+
+	GuiText countTxt(NULL, 16, colMuted);
+	countTxt.SetAlignment(ALIGN_RIGHT, ALIGN_BOTTOM);
+	countTxt.SetPosition(-24, -44);
+
+	GuiFileBrowser gameBrowser(330, 268);
+	gameBrowser.SetPosition(172, 90);
+	ResetBrowser();
+
+	GuiTrigger trigPlusMinus;
+	trigPlusMinus.SetButtonOnlyTrigger(-1, WPAD_BUTTON_MINUS | WPAD_CLASSIC_BUTTON_MINUS, PAD_TRIGGER_Z, WIIDRC_BUTTON_MINUS);
+
+	GuiImage bgPreview(&previewData);
+	GuiButton bgPreviewBtn(bgPreview.GetWidth(), bgPreview.GetHeight());
+	bgPreviewBtn.SetImage(&bgPreview);
+	bgPreviewBtn.SetPosition(496, 90);
+	bgPreviewBtn.SetTrigger(&trigPlusMinus);
+	int previousPreviewImg = GCSettings.PreviewImage;
+
+	GuiImage preview;
+	preview.SetAlignment(ALIGN_CENTRE, ALIGN_MIDDLE);
+	preview.SetPosition(496 + 64 - screenwidth/2, 90 + 134 - screenheight/2);
+	u8* imgBuffer = MEM_ALLOC(640 * 480 * 4);
+	int previousBrowserIndex = -1;
+	char imagePath[MAXJOLIET + 1];
+	char count[32];
+
+	HaltGui();
+	bgTopImg->SetVisible(false);
+	bgBottomImg->SetVisible(false);
+	btnLogo->SetAlignment(ALIGN_LEFT, ALIGN_TOP);
+	btnLogo->SetPosition(16, 24);
+	mainWindow->Append(&titleTxt);
+	mainWindow->Append(&hintTxt);
+	mainWindow->Append(&countTxt);
+	mainWindow->Append(&gameBrowser);
+	mainWindow->Append(&bgPreviewBtn);
+	mainWindow->Append(&preview);
+	// last, like the classic button window: its "disabled" shading then covers
+	// the whole screen; the logo goes on top of the sidebar
+	mainWindow->Append(&navWindow);
+	mainWindow->Remove(btnLogo);
+	mainWindow->Append(btnLogo);
+	ResumeGui();
+
+	selectLoadedFile = 1;
+	OpenGameList();
+
+	gameBrowser.ResetState();
+	gameBrowser.fileList[0]->SetState(STATE_SELECTED);
+	gameBrowser.TriggerUpdate();
+	titleTxt.SetText(inSz ? szname : "Choose Game");
+
+	while(menu == MENU_NONE)
+	{
+		usleep(THREAD_SLEEP);
+
+		if(selectLoadedFile == 2)
+		{
+			selectLoadedFile = 0;
+			mainWindow->ChangeFocus(&gameBrowser);
+			gameBrowser.TriggerUpdate();
+		}
+
+		for(i=0; i < FILE_PAGESIZE; i++)
+		{
+			if(gameBrowser.fileList[i]->GetState() == STATE_CLICKED)
+			{
+				gameBrowser.fileList[i]->ResetState();
+				int r = OpenBrowserSelection();
+				if(r == BROWSER_FOLDER_CHANGED)
+				{
+					gameBrowser.ResetState();
+					gameBrowser.fileList[0]->SetState(STATE_SELECTED);
+					gameBrowser.TriggerUpdate();
+					previousBrowserIndex = -1;
+					titleTxt.SetText(inSz ? szname : "Choose Game");
+					ResumeGui();
+				}
+				else if(r != MENU_NONE)
+				{
+					menu = r;
+					break;
+				}
+			}
+		}
+
+		if(previousBrowserIndex != browser.selIndex || previousPreviewImg != GCSettings.PreviewImage)
+		{
+			previousBrowserIndex = browser.selIndex;
+			previousPreviewImg = GCSettings.PreviewImage;
+			snprintf(imagePath, MAXJOLIET, "%s%s/%s.png", pathPrefix[GCSettings.LoadMethod], getImageFolder(), browserList[browser.selIndex].displayname);
+
+			int width, height;
+			if(DecodePNGFromFile(imagePath, &width, &height, imgBuffer, 640, 480))
+			{
+				preview.SetImage(imgBuffer, width, height);
+				preview.SetScale( MIN(116.0f / width, 252.0f / height) );
+			}
+			else
+			{
+				preview.SetImage(NULL, 0, 0);
+			}
+
+			snprintf(count, sizeof(count), "%d / %d", browser.selIndex + 1, browser.numEntries);
+			countTxt.SetText(browser.numEntries > 0 ? count : NULL);
+		}
+
+		if(settingsItem.btn.GetState() == STATE_CLICKED)
+			menu = MENU_SETTINGS;
+		else if(exitItem.btn.GetState() == STATE_CLICKED)
+			ExitRequested = 1;
+		else if(creditsItem.btn.GetState() == STATE_CLICKED)
+		{
+			creditsItem.btn.ResetState();
+			showCredits = true;
+		}
+		else if(bgPreviewBtn.GetState() == STATE_CLICKED)
+		{
+			GCSettings.PreviewImage = (GCSettings.PreviewImage + 1) % 3;
+			bgPreviewBtn.ResetState();
+		}
+	}
+
+	HaltParseThread();
+	HaltGui();
+	ResetBrowser();
+	mainWindow->Remove(&navWindow);
+	mainWindow->Remove(&titleTxt);
+	mainWindow->Remove(&hintTxt);
+	mainWindow->Remove(&countTxt);
+	mainWindow->Remove(&gameBrowser);
+	mainWindow->Remove(&bgPreviewBtn);
+	mainWindow->Remove(&preview);
+	RestoreDefaultChrome();
+	MEM_DEALLOC(imgBuffer);
+	return menu;
+}
+
+// A round shortcut button of the Console layout, with its name underneath.
+struct RoundButton
+{
+	GuiImage img, imgOver, icon;
+	GuiText label;
+	GuiButton btn;
+
+	RoundButton(GuiImageData *bg, GuiImageData *bgOver, GuiImageData *iconData, const char *text, int x)
+		: img(bg), imgOver(bgOver), icon(iconData), label(text, 16, colMuted), btn(bg->GetWidth(), bg->GetHeight())
+	{
+		btn.SetAlignment(ALIGN_CENTRE, ALIGN_BOTTOM);
+		btn.SetPosition(x, -64);
+		btn.SetImage(&img);
+		btn.SetImageOver(&imgOver);
+		icon.SetAlignment(ALIGN_CENTRE, ALIGN_MIDDLE);
+		icon.SetScale(1.4f);
+		btn.SetIcon(&icon);
+		label.SetAlignment(ALIGN_CENTRE, ALIGN_BOTTOM);
+		label.SetPosition(0, 24);
+		btn.SetLabel(&label);
+		btn.SetTrigger(trigA);
+		btn.SetTrigger(trig2);
+		btn.SetEffectGrow();
+	}
+};
+
+#define COVER_SLOTS (COVER_PAGESIZE + 1)
+
+static int MenuGameSelectionConsole()
+{
+	int menu = MENU_NONE;
+	int i;
+
+	GuiSound btnSoundOver(button_over_pcm, button_over_pcm_size, SOUND_PCM);
+	GuiSound btnSoundClick(button_click_pcm, button_click_pcm_size, SOUND_PCM);
+	GuiImageData roundData(button_round_png);
+	GuiImageData roundOverData(button_round_over_png);
+	GuiImageData iconSettings(icon_settings_png);
+	GuiImageData iconHome(icon_home_png);
+	GuiImageData iconFolder(icon_folder_png);
+
+	GuiTrigger trigHome;
+	trigHome.SetButtonOnlyTrigger(-1, WPAD_BUTTON_HOME | WPAD_CLASSIC_BUTTON_HOME, 0, WIIDRC_BUTTON_HOME);
+
+	GuiText clockTxt(NULL, 22, colText);
+	clockTxt.SetAlignment(ALIGN_RIGHT, ALIGN_TOP);
+	clockTxt.SetPosition(-44, 38);
+
+	GuiText sectionTxt("Choose Game", 18, colMuted);
+	sectionTxt.SetAlignment(ALIGN_LEFT, ALIGN_TOP);
+	sectionTxt.SetPosition(44, 108);
+	sectionTxt.SetMaxWidth(400);
+
+	GuiText countTxt(NULL, 18, colMuted);
+	countTxt.SetAlignment(ALIGN_RIGHT, ALIGN_TOP);
+	countTxt.SetPosition(-44, 108);
+
+	GuiCoverBrowser coverBrowser(608, 170);
+	coverBrowser.SetAlignment(ALIGN_CENTRE, ALIGN_TOP);
+	coverBrowser.SetPosition(0, 138);
+	ResetBrowser();
+
+	GuiText nameTxt(NULL, 24, colText);
+	nameTxt.SetAlignment(ALIGN_CENTRE, ALIGN_TOP);
+	nameTxt.SetPosition(0, 318);
+	nameTxt.SetMaxWidth(560);
+
+	RoundButton gamesBtn(&roundData, &roundOverData, &iconFolder, "Folder up", -100);
+	RoundButton settingsBtn(&roundData, &roundOverData, &iconSettings, "Settings", 0);
+	RoundButton exitBtn(&roundData, &roundOverData, &iconHome, "Exit", 100);
+	exitBtn.btn.SetTrigger(&trigHome);
+	RoundButton *round[] = { &gamesBtn, &settingsBtn, &exitBtn };
+	for(i=0; i < 3; i++)
+	{
+		round[i]->btn.SetSoundOver(&btnSoundOver);
+		round[i]->btn.SetSoundClick(&btnSoundClick);
+	}
+
+	GuiWindow buttonWindow(screenwidth, screenheight);
+	for(i=0; i < 3; i++)
+		buttonWindow.Append(&round[i]->btn);
+
+	// decoded covers, reused while they stay on screen
+	u8 *slotBuf[COVER_SLOTS];
+	int slotIdx[COVER_SLOTS], slotW[COVER_SLOTS], slotH[COVER_SLOTS];
+	for(i=0; i < COVER_SLOTS; i++)
+	{
+		slotBuf[i] = MEM_ALLOC(640 * 480 * 4);
+		slotIdx[i] = -1;
+	}
+	char imagePath[MAXJOLIET + 1];
+	char count[32];
+	char clock[8] = "";
+	u64 clockTicks = 0;
+	int previousBrowserIndex = -1;
+	int previousPreviewImg = GCSettings.PreviewImage;
+
+	HaltGui();
+	bgBottomImg->SetVisible(false);
+	btnLogo->SetAlignment(ALIGN_LEFT, ALIGN_TOP);
+	btnLogo->SetPosition(30, 24);
+	mainWindow->Append(&clockTxt);
+	mainWindow->Append(&sectionTxt);
+	mainWindow->Append(&countTxt);
+	mainWindow->Append(&coverBrowser);
+	mainWindow->Append(&nameTxt);
+	mainWindow->Append(&buttonWindow);
+	ResumeGui();
+
+	selectLoadedFile = 1;
+	OpenGameList();
+
+	coverBrowser.ResetState();
+	coverBrowser.coverList[0]->SetState(STATE_SELECTED);
+	coverBrowser.TriggerUpdate();
+	sectionTxt.SetText(inSz ? szname : "Choose Game");
+
+	while(menu == MENU_NONE)
+	{
+		usleep(THREAD_SLEEP);
+
+		if(selectLoadedFile == 2)
+		{
+			selectLoadedFile = 0;
+			mainWindow->ChangeFocus(&coverBrowser);
+			coverBrowser.TriggerUpdate();
+		}
+
+		for(i=0; i < COVER_PAGESIZE; i++)
+		{
+			if(coverBrowser.coverList[i]->GetState() == STATE_CLICKED)
+			{
+				coverBrowser.coverList[i]->ResetState();
+				int r = OpenBrowserSelection();
+				if(r == BROWSER_FOLDER_CHANGED)
+				{
+					coverBrowser.ResetState();
+					coverBrowser.coverList[0]->SetState(STATE_SELECTED);
+					coverBrowser.TriggerUpdate();
+					for(int s=0; s < COVER_SLOTS; s++)
+						slotIdx[s] = -1;
+					previousBrowserIndex = -1;
+					sectionTxt.SetText(inSz ? szname : "Choose Game");
+					ResumeGui();
+				}
+				else if(r != MENU_NONE)
+				{
+					menu = r;
+					break;
+				}
+			}
+		}
+		if(menu != MENU_NONE)
+			break;
+
+		if(previousPreviewImg != GCSettings.PreviewImage)
+		{
+			previousPreviewImg = GCSettings.PreviewImage;
+			for(int s=0; s < COVER_SLOTS; s++)
+				slotIdx[s] = -1;
+		}
+
+		// one cover per pass, so the menu stays responsive
+		for(i=0; i < COVER_PAGESIZE; i++)
+		{
+			int idx = coverBrowser.NeedsCover(i);
+			if(idx < 0)
+				continue;
+
+			int s;
+			for(s=0; s < COVER_SLOTS && slotIdx[s] != idx; s++);
+			if(s < COVER_SLOTS)
+			{
+				coverBrowser.SetCover(i, idx, slotBuf[s], slotW[s], slotH[s]);
+				continue;
+			}
+			if(browserList[idx].isdir || browserList[idx].icon != ICON_NONE)
+			{
+				coverBrowser.SetCover(i, idx, NULL, 0, 0);
+				continue;
+			}
+			// a slot whose cover is not on screen
+			for(s=0; s < COVER_SLOTS; s++)
+				if(slotIdx[s] < browser.pageIndex || slotIdx[s] >= browser.pageIndex + COVER_PAGESIZE)
+					break;
+			if(s == COVER_SLOTS || !slotBuf[s])
+			{
+				coverBrowser.SetCover(i, idx, NULL, 0, 0);
+				break;
+			}
+			snprintf(imagePath, MAXJOLIET, "%s%s/%s.png", pathPrefix[GCSettings.LoadMethod], getImageFolder(), browserList[idx].displayname);
+			if(DecodePNGFromFile(imagePath, &slotW[s], &slotH[s], slotBuf[s], 640, 480))
+			{
+				slotIdx[s] = idx;
+				coverBrowser.SetCover(i, idx, slotBuf[s], slotW[s], slotH[s]);
+			}
+			else
+			{
+				slotIdx[s] = -1;
+				coverBrowser.SetCover(i, idx, NULL, 0, 0);
+			}
+			break;
+		}
+
+		if(previousBrowserIndex != browser.selIndex && browser.numEntries > 0)
+		{
+			previousBrowserIndex = browser.selIndex;
+			nameTxt.SetText(browserList[browser.selIndex].displayname);
+			snprintf(count, sizeof(count), "%d / %d", browser.selIndex + 1, browser.numEntries);
+			countTxt.SetText(count);
+		}
+
+		// The clock is read at most once a second: time() reads the RTC chip
+		// over EXI, too slow for every pass of this loop.
+		u64 nowTicks = gettime();
+		if(clock[0] == 0 || diff_usec(clockTicks, nowTicks) >= 1000000)
+		{
+			clockTicks = nowTicks;
+			time_t now = time(NULL);
+			char newClock[8];
+			strftime(newClock, sizeof(newClock), "%H:%M", localtime(&now));
+			if(strcmp(newClock, clock))
+			{
+				strcpy(clock, newClock);
+				clockTxt.SetText(clock);
+			}
+		}
+
+		if(settingsBtn.btn.GetState() == STATE_CLICKED)
+			menu = MENU_SETTINGS;
+		else if(exitBtn.btn.GetState() == STATE_CLICKED)
+			ExitRequested = 1;
+		else if(gamesBtn.btn.GetState() == STATE_CLICKED)
+		{
+			gamesBtn.btn.ResetState();
+			// "Folder up": open the first entry when it is the parent folder
+			if(browser.numEntries > 0 && browserList[0].isdir && strcmp(browserList[0].filename, "..") == 0)
+			{
+				browser.selIndex = 0;
+				int r = OpenBrowserSelection();
+				if(r == BROWSER_FOLDER_CHANGED)
+				{
+					coverBrowser.ResetState();
+					coverBrowser.coverList[0]->SetState(STATE_SELECTED);
+					coverBrowser.TriggerUpdate();
+					for(int s=0; s < COVER_SLOTS; s++)
+						slotIdx[s] = -1;
+					previousBrowserIndex = -1;
+					sectionTxt.SetText(inSz ? szname : "Choose Game");
+					ResumeGui();
+				}
+				else if(r != MENU_NONE)
+					menu = r;
+			}
+		}
+	}
+
+	HaltParseThread();
+	HaltGui();
+	ResetBrowser();
+	mainWindow->Remove(&clockTxt);
+	mainWindow->Remove(&sectionTxt);
+	mainWindow->Remove(&countTxt);
+	mainWindow->Remove(&coverBrowser);
+	mainWindow->Remove(&nameTxt);
+	mainWindow->Remove(&buttonWindow);
+	RestoreDefaultChrome();
+	for(i=0; i < COVER_SLOTS; i++)
+		if(slotBuf[i])
+			MEM_DEALLOC(slotBuf[i]);
+	return menu;
+}
+
+static int MenuGameSelectionClassic();
+
 static int MenuGameSelection()
+{
+	if(GCSettings.MenuLayout == MENU_LAYOUT_CONSOLE)
+		return MenuGameSelectionConsole();
+	if(GCSettings.MenuLayout == MENU_LAYOUT_CLASSIC)
+		return MenuGameSelectionClassic();
+	return MenuGameSelectionSidebar();
+}
+
+static int MenuGameSelectionClassic()
 {
 	int menu = MENU_NONE;
 	bool res;
 	int i;
 
-	GuiText titleTxt("Choose Game", 22, (GXColor){255, 255, 255, 255});
+	GuiText titleTxt("Choose Game", 22, (GXColor){43, 47, 54, 255});
 	titleTxt.SetAlignment(ALIGN_LEFT, ALIGN_TOP);
 	titleTxt.SetPosition(50,50);
 
@@ -1379,7 +1937,7 @@ static int MenuGame()
 	int menu = MENU_NONE;
 	char filepath[1024];
 
-	GuiText titleTxt((char *)Memory.ROMFilename, 22, (GXColor){255, 255, 255, 255});
+	GuiText titleTxt((char *)Memory.ROMFilename, 22, (GXColor){43, 47, 54, 255});
 	titleTxt.SetAlignment(ALIGN_LEFT, ALIGN_TOP);
 	titleTxt.SetPosition(50,40);
 
@@ -1402,7 +1960,7 @@ static int MenuGame()
 						,((float)((u32)SYS_GetArena1Hi()-(u32)SYS_GetArena1Lo())/1024/1024));
 #endif
 #endif
-	GuiText memTxt(memInfo, 18, (GXColor){255, 255, 255, 255});
+	GuiText memTxt(memInfo, 18, (GXColor){43, 47, 54, 255});
 	memTxt.SetAlignment(ALIGN_LEFT, ALIGN_TOP);
 	memTxt.SetPosition(50,70);
 
@@ -1584,7 +2142,7 @@ static int MenuGame()
 	{
 		sprintf(txt, "P%d", i+1);
 
-		batteryTxt[i] = new GuiText(txt, 20, (GXColor){255, 255, 255, 255});
+		batteryTxt[i] = new GuiText(txt, 20, (GXColor){43, 47, 54, 255});
 		batteryTxt[i]->SetAlignment(ALIGN_LEFT, ALIGN_MIDDLE);
 		batteryImg[i] = new GuiImage(&battery);
 		batteryImg[i]->SetAlignment(ALIGN_LEFT, ALIGN_MIDDLE);
@@ -1776,8 +2334,8 @@ static int MenuGame()
 					ExitApp();
 				}
 				else {
-					gameScreenImg = new GuiImage(screenwidth, screenheight, (GXColor){175, 200, 215, 255});
-					gameScreenImg->ColorStripe(10);
+					gameScreenImg = new GuiImage(screenwidth, screenheight, (GXColor){238, 241, 245, 255});
+					gameScreenImg->ColorStripe(0);
 					mainWindow->Insert(gameScreenImg, 0);
 					ResumeGui();
 					#ifndef NO_SOUND
@@ -1884,7 +2442,7 @@ static int MenuGameSaves(int action)
 	if(!ChangeInterface(device, NOTSILENT))
 		return MENU_GAME;
 
-	GuiText titleTxt(NULL, 26, (GXColor){255, 255, 255, 255});
+	GuiText titleTxt(NULL, 26, (GXColor){43, 47, 54, 255});
 	titleTxt.SetAlignment(ALIGN_LEFT, ALIGN_TOP);
 	titleTxt.SetPosition(50,50);
 
@@ -2160,7 +2718,7 @@ static int MenuGameSettings()
 {
 	int menu = MENU_NONE;
 
-	GuiText titleTxt("Game Settings", 26, (GXColor){255, 255, 255, 255});
+	GuiText titleTxt("Game Settings", 26, (GXColor){43, 47, 54, 255});
 	titleTxt.SetAlignment(ALIGN_LEFT, ALIGN_TOP);
 	titleTxt.SetPosition(50,50);
 
@@ -2421,7 +2979,7 @@ static int MenuGameCheats()
 
 	options.length = i;
 
-	GuiText titleTxt("Game Settings - Cheats", 26, (GXColor){255, 255, 255, 255});
+	GuiText titleTxt("Game Settings - Cheats", 26, (GXColor){43, 47, 54, 255});
 	titleTxt.SetAlignment(ALIGN_LEFT, ALIGN_TOP);
 	titleTxt.SetPosition(50,50);
 
@@ -2497,7 +3055,7 @@ static int MenuSettingsMappings()
 {
 	int menu = MENU_NONE;
 
-	GuiText titleTxt("Game Settings - Button Mappings", 26, (GXColor){255, 255, 255, 255});
+	GuiText titleTxt("Game Settings - Button Mappings", 26, (GXColor){43, 47, 54, 255});
 	titleTxt.SetAlignment(ALIGN_LEFT, ALIGN_TOP);
 	titleTxt.SetPosition(50,50);
 
@@ -2684,12 +3242,12 @@ static int MenuSettingsMappingsController()
 	char menuSubtitle[100];
 
 	sprintf(menuTitle, "Game Settings - Button Mappings");
-	GuiText titleTxt(menuTitle, 26, (GXColor){255, 255, 255, 255});
+	GuiText titleTxt(menuTitle, 26, (GXColor){43, 47, 54, 255});
 	titleTxt.SetAlignment(ALIGN_LEFT, ALIGN_TOP);
 	titleTxt.SetPosition(50,30);
 
 	sprintf(menuSubtitle, "%s", ctrlName[mapMenuCtrlSNES]);
-	GuiText subtitleTxt(menuSubtitle, 20, (GXColor){255, 255, 255, 255});
+	GuiText subtitleTxt(menuSubtitle, 20, (GXColor){43, 47, 54, 255});
 	subtitleTxt.SetAlignment(ALIGN_LEFT, ALIGN_TOP);
 	subtitleTxt.SetPosition(50,60);
 
@@ -2929,7 +3487,7 @@ ButtonMappingWindow()
 	GuiImageData dialogBox(dialogue_box_png);
 	GuiImage dialogBoxImg(&dialogBox);
 
-	GuiText titleTxt("Button Mapping", 26, (GXColor){70, 70, 10, 255});
+	GuiText titleTxt("Button Mapping", 26, (GXColor){30, 136, 229, 255});
 	titleTxt.SetAlignment(ALIGN_CENTRE, ALIGN_TOP);
 	titleTxt.SetPosition(0,14);
 
@@ -3099,12 +3657,12 @@ static int MenuSettingsMappingsMap()
 	char menuSubtitle[100];
 	sprintf(menuTitle, "Game Settings - Button Mappings");
 
-	GuiText titleTxt(menuTitle, 26, (GXColor){255, 255, 255, 255});
+	GuiText titleTxt(menuTitle, 26, (GXColor){43, 47, 54, 255});
 	titleTxt.SetAlignment(ALIGN_LEFT, ALIGN_TOP);
 	titleTxt.SetPosition(50,30);
 
 	sprintf(menuSubtitle, "%s - %s", gettext(ctrlName[mapMenuCtrlSNES]), gettext(ctrlrName[mapMenuCtrl]));
-	GuiText subtitleTxt(menuSubtitle, 20, (GXColor){255, 255, 255, 255});
+	GuiText subtitleTxt(menuSubtitle, 20, (GXColor){43, 47, 54, 255});
 	subtitleTxt.SetAlignment(ALIGN_LEFT, ALIGN_TOP);
 	subtitleTxt.SetPosition(50,60);
 
@@ -3561,11 +4119,11 @@ static int MenuSettingsOtherMappings()
 	for(i=0; i < options.length; i++)
 		options.value[i][0] = 0;
 
-	GuiText titleTxt("Game Settings - Button Mappings", 26, (GXColor){255, 255, 255, 255});
+	GuiText titleTxt("Game Settings - Button Mappings", 26, (GXColor){43, 47, 54, 255});
 	titleTxt.SetAlignment(ALIGN_LEFT, ALIGN_TOP);
 	titleTxt.SetPosition(50,30);
 
-	GuiText subtitleTxt("Other Mappings", 20, (GXColor){255, 255, 255, 255});
+	GuiText subtitleTxt("Other Mappings", 20, (GXColor){43, 47, 54, 255});
 	subtitleTxt.SetAlignment(ALIGN_LEFT, ALIGN_TOP);
 	subtitleTxt.SetPosition(50,60);
 
@@ -3730,7 +4288,7 @@ static int MenuSettingsVideo()
 	for(i=0; i < options.length; i++)
 		options.value[i][0] = 0;
 
-	GuiText titleTxt("Game Settings - Video", 26, (GXColor){255, 255, 255, 255});
+	GuiText titleTxt("Game Settings - Video", 26, (GXColor){43, 47, 54, 255});
 	titleTxt.SetAlignment(ALIGN_LEFT, ALIGN_TOP);
 	titleTxt.SetPosition(50,50);
 
@@ -3913,7 +4471,7 @@ static int MenuSettingsAudio()
 	for(i=0; i < options.length; i++)
 		options.value[i][0] = 0;
 
-	GuiText titleTxt("Game Settings - Audio", 26, (GXColor){255, 255, 255, 255});
+	GuiText titleTxt("Game Settings - Audio", 26, (GXColor){43, 47, 54, 255});
 	titleTxt.SetAlignment(ALIGN_LEFT, ALIGN_TOP);
 	titleTxt.SetPosition(50,50);
 
@@ -4047,7 +4605,7 @@ static int MenuSettingsHacks()
 	for(i=0; i < options.length; i++)
 		options.value[i][0] = 0;
 
-	GuiText titleTxt("Game Settings - Emulator Hacks", 26, (GXColor){255, 255, 255, 255});
+	GuiText titleTxt("Game Settings - Emulator Hacks", 26, (GXColor){43, 47, 54, 255});
 	titleTxt.SetAlignment(ALIGN_LEFT, ALIGN_TOP);
 	titleTxt.SetPosition(50,50);
 
@@ -4217,6 +4775,32 @@ static int MenuSettingsHacks()
 	return menu;
 }
 
+// A section row of the Settings screen (528x58): icon tile, name, chevron.
+struct SettingsRow
+{
+	GuiImage img, imgOver, icon;
+	GuiText label;
+	GuiButton btn;
+
+	SettingsRow(GuiImageData *bg, GuiImageData *bgOver, GuiImageData *tile, const char *text, int y)
+		: img(bg), imgOver(bgOver), icon(tile), label(text, 22, colText), btn(bg->GetWidth(), bg->GetHeight())
+	{
+		btn.SetAlignment(ALIGN_CENTRE, ALIGN_TOP);
+		btn.SetPosition(0, y);
+		btn.SetImage(&img);
+		btn.SetImageOver(&imgOver);
+		icon.SetAlignment(ALIGN_LEFT, ALIGN_MIDDLE);
+		icon.SetPosition(14, 0);
+		btn.SetIcon(&icon);
+		label.SetAlignment(ALIGN_LEFT, ALIGN_MIDDLE);
+		label.SetPosition(70, 0);
+		label.SetMaxWidth(400);
+		btn.SetLabel(&label);
+		btn.SetTrigger(trigA);
+		btn.SetTrigger(trig2);
+	}
+};
+
 /****************************************************************************
  * MenuSettings
  ***************************************************************************/
@@ -4224,7 +4808,7 @@ static int MenuSettings()
 {
 	int menu = MENU_NONE;
 
-	GuiText titleTxt("Settings", 26, (GXColor){255, 255, 255, 255});
+	GuiText titleTxt("Settings", 26, (GXColor){43, 47, 54, 255});
 	titleTxt.SetAlignment(ALIGN_LEFT, ALIGN_TOP);
 	titleTxt.SetPosition(50,50);
 
@@ -4232,89 +4816,35 @@ static int MenuSettings()
 	GuiSound btnSoundClick(button_click_pcm, button_click_pcm_size, SOUND_PCM);
 	GuiImageData btnOutline(button_long_png);
 	GuiImageData btnOutlineOver(button_long_over_png);
-	GuiImageData btnLargeOutline(button_large_png);
-	GuiImageData btnLargeOutlineOver(button_large_over_png);
-	GuiImageData iconFile(icon_settings_file_png);
-	GuiImageData iconMenu(icon_settings_menu_png);
-	GuiImageData iconNetwork(icon_settings_network_png);
-	GuiImageData iconCredits(icon_settings_credits_png);
+	// The four sections as rows: colored icon tile, name and a chevron.
+	GuiImageData rowData(settings_row_png);
+	GuiImageData rowOverData(settings_row_over_png);
+	GuiImageData tileFile(settings_tile_file_png);
+	GuiImageData tileMenu(settings_tile_menu_png);
+	GuiImageData tileNetwork(settings_tile_network_png);
+	GuiImageData tileCredits(settings_tile_credits_png);
 
-	GuiText savingBtnTxt1("Saving", 22, (GXColor){0, 0, 0, 255});
-	GuiText savingBtnTxt2("&", 18, (GXColor){0, 0, 0, 255});
-	GuiText savingBtnTxt3("Loading", 22, (GXColor){0, 0, 0, 255});
-	savingBtnTxt1.SetPosition(0, -20);
-	savingBtnTxt3.SetPosition(0, +20);
-	GuiImage savingBtnImg(&btnLargeOutline);
-	GuiImage savingBtnImgOver(&btnLargeOutlineOver);
-	GuiImage fileBtnIcon(&iconFile);
-	GuiButton savingBtn(btnLargeOutline.GetWidth(), btnLargeOutline.GetHeight());
-	savingBtn.SetAlignment(ALIGN_CENTRE, ALIGN_TOP);
-	savingBtn.SetPosition(-125, 120);
-	savingBtn.SetLabel(&savingBtnTxt1, 0);
-	savingBtn.SetLabel(&savingBtnTxt2, 1);
-	savingBtn.SetLabel(&savingBtnTxt3, 2);
-	savingBtn.SetImage(&savingBtnImg);
-	savingBtn.SetImageOver(&savingBtnImgOver);
-	savingBtn.SetIcon(&fileBtnIcon);
-	savingBtn.SetSoundOver(&btnSoundOver);
-	savingBtn.SetSoundClick(&btnSoundClick);
-	savingBtn.SetTrigger(trigA);
-	savingBtn.SetTrigger(trig2);
-	savingBtn.SetEffectGrow();
+	char savingLabel[128];
+	// the section name, from the translated page title ("Settings - Saving & Loading"):
+	// a one-character msgid such as "&" is not loaded from the language files
+	const char *savingTitle = gettext("Settings - Saving & Loading");
+	const char *savingName = strstr(savingTitle, " - ");
+	snprintf(savingLabel, sizeof(savingLabel), "%s", savingName ? savingName + 3 : "Saving & Loading");
 
-	GuiText menuBtnTxt("Menu", 22, (GXColor){0, 0, 0, 255});
-	menuBtnTxt.SetWrap(true, btnLargeOutline.GetWidth()-20);
-	GuiImage menuBtnImg(&btnLargeOutline);
-	GuiImage menuBtnImgOver(&btnLargeOutlineOver);
-	GuiImage menuBtnIcon(&iconMenu);
-	GuiButton menuBtn(btnLargeOutline.GetWidth(), btnLargeOutline.GetHeight());
-	menuBtn.SetAlignment(ALIGN_CENTRE, ALIGN_TOP);
-	menuBtn.SetPosition(125, 120);
-	menuBtn.SetLabel(&menuBtnTxt);
-	menuBtn.SetImage(&menuBtnImg);
-	menuBtn.SetImageOver(&menuBtnImgOver);
-	menuBtn.SetIcon(&menuBtnIcon);
-	menuBtn.SetSoundOver(&btnSoundOver);
-	menuBtn.SetSoundClick(&btnSoundClick);
-	menuBtn.SetTrigger(trigA);
-	menuBtn.SetTrigger(trig2);
-	menuBtn.SetEffectGrow();
-
-	GuiText networkBtnTxt("Network", 22, (GXColor){0, 0, 0, 255});
-	networkBtnTxt.SetWrap(true, btnLargeOutline.GetWidth()-20);
-	GuiImage networkBtnImg(&btnLargeOutline);
-	GuiImage networkBtnImgOver(&btnLargeOutlineOver);
-	GuiImage networkBtnIcon(&iconNetwork);
-	GuiButton networkBtn(btnLargeOutline.GetWidth(), btnLargeOutline.GetHeight());
-	networkBtn.SetAlignment(ALIGN_CENTRE, ALIGN_TOP);
-	networkBtn.SetPosition(-125, 250);
-	networkBtn.SetLabel(&networkBtnTxt);
-	networkBtn.SetImage(&networkBtnImg);
-	networkBtn.SetImageOver(&networkBtnImgOver);
-	networkBtn.SetIcon(&networkBtnIcon);
-	networkBtn.SetSoundOver(&btnSoundOver);
-	networkBtn.SetSoundClick(&btnSoundClick);
-	networkBtn.SetTrigger(trigA);
-	networkBtn.SetTrigger(trig2);
-	networkBtn.SetEffectGrow();
-
-	GuiText creditsBtnTxt("Credits", 22, (GXColor){0, 0, 0, 255});
-	creditsBtnTxt.SetWrap(true, btnLargeOutline.GetWidth()-20);
-	GuiImage creditsBtnImg(&btnLargeOutline);
-	GuiImage creditsBtnImgOver(&btnLargeOutlineOver);
-	GuiImage creditsBtnIcon(&iconCredits);
-	GuiButton creditsBtn(btnLargeOutline.GetWidth(), btnLargeOutline.GetHeight());
-	creditsBtn.SetAlignment(ALIGN_CENTRE, ALIGN_TOP);
-	creditsBtn.SetPosition(125, 250);
-	creditsBtn.SetLabel(&creditsBtnTxt);
-	creditsBtn.SetImage(&creditsBtnImg);
-	creditsBtn.SetImageOver(&creditsBtnImgOver);
-	creditsBtn.SetIcon(&creditsBtnIcon);
-	creditsBtn.SetSoundOver(&btnSoundOver);
-	creditsBtn.SetSoundClick(&btnSoundClick);
-	creditsBtn.SetTrigger(trigA);
-	creditsBtn.SetTrigger(trig2);
-	creditsBtn.SetEffectGrow();
+	SettingsRow savingRow(&rowData, &rowOverData, &tileFile, savingLabel, 104);
+	SettingsRow menuRow(&rowData, &rowOverData, &tileMenu, "Menu", 168);
+	SettingsRow networkRow(&rowData, &rowOverData, &tileNetwork, "Network", 232);
+	SettingsRow creditsRow(&rowData, &rowOverData, &tileCredits, "Credits", 296);
+	SettingsRow *rows[] = { &savingRow, &menuRow, &networkRow, &creditsRow };
+	for(int i=0; i < 4; i++)
+	{
+		rows[i]->btn.SetSoundOver(&btnSoundOver);
+		rows[i]->btn.SetSoundClick(&btnSoundClick);
+	}
+	GuiButton &savingBtn = savingRow.btn;
+	GuiButton &menuBtn = menuRow.btn;
+	GuiButton &networkBtn = networkRow.btn;
+	GuiButton &creditsBtn = creditsRow.btn;
 	creditsBtn.SetUpdateCallback(WindowCredits);
 
 	GuiTrigger trigB;
@@ -4439,7 +4969,7 @@ static int MenuSettingsFile()
 	for(i=0; i < options.length; i++)
 		options.value[i][0] = 0;
 
-	GuiText titleTxt("Settings - Saving & Loading", 26, (GXColor){255, 255, 255, 255});
+	GuiText titleTxt("Settings - Saving & Loading", 26, (GXColor){43, 47, 54, 255});
 	titleTxt.SetAlignment(ALIGN_LEFT, ALIGN_TOP);
 	titleTxt.SetPosition(50,50);
 
@@ -4659,12 +5189,13 @@ static int MenuSettingsMenu()
 	sprintf(options.name[i++], "Preview Image");
 	sprintf(options.name[i++], "Hide New SRAM button");
 	sprintf(options.name[i++], "Display Virtual Memory");
+	sprintf(options.name[i++], "Menu Layout");
 	options.length = i;
 
 	for(i=0; i < options.length; i++)
 		options.value[i][0] = 0;
 
-	GuiText titleTxt("Settings - Menu", 26, (GXColor){255, 255, 255, 255});
+	GuiText titleTxt("Settings - Menu", 26, (GXColor){43, 47, 54, 255});
 	titleTxt.SetAlignment(ALIGN_LEFT, ALIGN_TOP);
 	titleTxt.SetPosition(50,50);
 
@@ -4755,6 +5286,9 @@ static int MenuSettingsMenu()
 			case 7:
 				GCSettings.HideSRAMSaving ^= 1;
 				break;
+			case 9:
+				GCSettings.MenuLayout = (GCSettings.MenuLayout + 1) % MENU_LAYOUT_COUNT;
+				break;
 			case 8:
 				GCSettings.DisplayVM ^= 1;
 				break;
@@ -4844,6 +5378,13 @@ static int MenuSettingsMenu()
 			else
 				sprintf (options.value[8], "Disabled");
 
+			if (GCSettings.MenuLayout == MENU_LAYOUT_CONSOLE)
+				sprintf (options.value[9], "Console");
+			else if (GCSettings.MenuLayout == MENU_LAYOUT_CLASSIC)
+				sprintf (options.value[9], "Classic");
+			else
+				sprintf (options.value[9], "Sidebar");
+
 			optionBrowser.TriggerUpdate();
 		}
 
@@ -4880,7 +5421,7 @@ static int MenuSettingsNetwork()
 	for(i=0; i < options.length; i++)
 		options.value[i][0] = 0;
 
-	GuiText titleTxt("Settings - Network", 26, (GXColor){255, 255, 255, 255});
+	GuiText titleTxt("Settings - Network", 26, (GXColor){43, 47, 54, 255});
 	titleTxt.SetAlignment(ALIGN_LEFT, ALIGN_TOP);
 	titleTxt.SetPosition(50,50);
 
@@ -5010,8 +5551,8 @@ MainMenu (int menu)
 	}
 	else
 	{
-		gameScreenImg = new GuiImage(screenwidth, screenheight, (GXColor){175, 200, 215, 255});
-		gameScreenImg->ColorStripe(10);
+		gameScreenImg = new GuiImage(screenwidth, screenheight, (GXColor){238, 241, 245, 255});
+		gameScreenImg->ColorStripe(0);
 	}
 
 	mainWindow->Append(gameScreenImg);
@@ -5027,9 +5568,10 @@ MainMenu (int menu)
 	GuiImage logoImg(&logo);
 	GuiImageData logoOver(logo_over_png);
 	GuiImage logoImgOver(&logoOver);
-	GuiText logoTxt(APPVERSION, 18, (GXColor){255, 255, 255, 255});
+	// version on the "Snes9x" line of the logo, right-aligned
+	GuiText logoTxt(APPVERSION, 14, (GXColor){120, 128, 140, 255});
 	logoTxt.SetAlignment(ALIGN_RIGHT, ALIGN_TOP);
-	logoTxt.SetPosition(0, 4);
+	logoTxt.SetPosition(-2, 8);
 	btnLogo = new GuiButton(logoImg.GetWidth(), logoImg.GetHeight());
 	btnLogo->SetAlignment(ALIGN_RIGHT, ALIGN_TOP);
 	btnLogo->SetPosition(-50, 24);

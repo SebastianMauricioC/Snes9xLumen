@@ -1,20 +1,15 @@
 #!/bin/sh
-# Same steps as RiftWii/snes9xrx-nightly (.github/workflows/nightly.yml),
-# run from the repository root mounted at /repo.
+# Builds Snes9x Lumen with the official devkitPro toolchain, from the repository
+# root mounted at /repo:
+#   docker run --rm -v "$PWD:/repo" devkitpro/devkitppc:20220821 sh /repo/tools/docker_build.sh
+#
+# devkitPPC r41, libogc 2.3.1, libfat 1.1.5, Mini-XML 2.11 (all in the image).
+# libogc2 3.x / libogc 3.2.1 builds crashed at random (see docs/USB_Controllers.md).
 set -e
-
-mkdir -p /work && cp -r /repo/. /work
-cd /work
+mkdir -p /work && cp -a /repo/. /work && cd /work
 export PATH="$DEVKITPRO/portlibs/ppc/bin:$DEVKITPPC/bin:$PATH"
-if ! command -v freetype-config >/dev/null; then
-  mkdir -p /tmp/bin
-  printf '#!/bin/sh\nexec powerpc-eabi-pkg-config freetype2 "$@"\n' > /tmp/bin/freetype-config
-  chmod +x /tmp/bin/freetype-config
-  export PATH="/tmp/bin:$PATH"
-fi
-(cd /tmp && curl -fsSL https://github.com/michaelrsweet/mxml/releases/download/v2.12/mxml-2.12.tar.gz | tar xz && cd mxml-2.12 &&
-  ./configure --host=powerpc-eabi CC=powerpc-eabi-gcc AR=powerpc-eabi-ar RANLIB=powerpc-eabi-ranlib CFLAGS="-O2 -mrvl -mcpu=750 -meabi -mhard-float" --disable-threads --disable-shared --enable-static >/dev/null &&
-  make libmxml.a >/dev/null && cp libmxml.a "$DEVKITPRO/portlibs/ppc/lib/" && cp mxml.h "$DEVKITPRO/portlibs/ppc/include/")
+# The code reads <file>_size for each embedded file, which this bin2s no longer
+# writes: a wrapper adds it. The container is thrown away after the build.
 mv "$DEVKITPRO/tools/bin/bin2s" "$DEVKITPRO/tools/bin/bin2s.real"
 cat > "$DEVKITPRO/tools/bin/bin2s" <<'WRAP'
 #!/bin/sh
@@ -31,5 +26,6 @@ done
 WRAP
 chmod +x "$DEVKITPRO/tools/bin/bin2s"
 make -f Makefile.wii -j4
-mkdir -p /repo/executables && cp executables/snes9xrx-wii.dol /repo/executables/
+mkdir -p /repo/executables
+cp executables/snes9xrx-wii.dol /repo/executables/
 echo BUILD_OK

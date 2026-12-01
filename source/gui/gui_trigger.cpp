@@ -134,16 +134,23 @@ s8 GuiTrigger::WPAD_Stick(u8 stick, int axis)
 			center = js->center.x;
 		}
 
-		if(min == max) {
-			return 0;
-		}
+		// Full scale of the reported position: the Nunchuk stick is 8-bit,
+		// the Classic Controller sticks 6-bit (left) and 5-bit (right).
+		int scale;
+		if (wpad->exp.type == WPAD_EXP_NUNCHUK)
+			scale = 256;
+		else
+			scale = stick ? 32 : 64;
 
-		// some 3rd party controllers return invalid analog sticks calibration data
-		if ((min >= center) || (max <= center)) {
-			// force default calibration settings
+		// Use the calibration only when it is plausible: a wide enough range
+		// with the center well inside it. Some 3rd party controllers return
+		// invalid data, which would read as a stick held to one side and
+		// keep moving the menu selection.
+		int range = max - min;
+		if (range < scale / 2 || center < min + range / 4 || center > max - range / 4) {
 			min = 0;
-			max = stick ? 32 : 64;
-			center = stick ? 16 : 32;
+			max = scale - 1;
+			center = scale / 2;
 		}
 
 		if (pos > max) return 127;

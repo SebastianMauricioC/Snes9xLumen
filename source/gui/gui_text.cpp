@@ -35,6 +35,7 @@ GuiText::GuiText(const char * t, int s, GXColor c)
 	style = FTGX_JUSTIFY_CENTER | FTGX_ALIGN_MIDDLE;
 	maxWidth = 0;
 	wrap = false;
+	maxLines = 20;
 	textDynNum = 0;
 	textScroll = SCROLL_NONE;
 	textScrollPos = 0;
@@ -67,6 +68,7 @@ GuiText::GuiText(const char * t)
 	style = presetStyle;
 	maxWidth = presetMaxWidth;
 	wrap = false;
+	maxLines = 20;
 	textDynNum = 0;
 	textScroll = SCROLL_NONE;
 	textScrollPos = 0;
@@ -211,10 +213,11 @@ int GuiText::GetTextWidth()
 	return fontSystem[size]->getWidth(text);
 }
 
-void GuiText::SetWrap(bool w, int width)
+void GuiText::SetWrap(bool w, int width, int lines)
 {
 	wrap = w;
 	maxWidth = width;
+	maxLines = lines < 1 ? 1 : (lines > 20 ? 20 : lines);
 
 	for(int i=0; i < textDynNum; i++)
 	{
@@ -356,45 +359,73 @@ void GuiText::Draw()
 	{
 		if(textDynNum == 0)
 		{
-			u32 n = 0, ch = 0;
+			// Greedy wrap: each line takes characters until it would be wider
+			// than maxWidth, then ends at its last space, or mid-word when a
+			// single word is wider than a line. Always moves forward. (The
+			// previous loop went back to an already used space when a word
+			// was wider than a line, wrote textDyn[line][-1] and corrupted
+			// the heap: the menu froze on long game names in narrow cards.)
+			u32 ch = 0;
 			int linenum = 0;
-			int lastSpace = -1;
-			int lastSpaceIndex = -1;
 
-			while(ch < textlen && linenum < 20)
+			while(ch < textlen && linenum < maxLines)
 			{
-				if(n == 0)
-					textDyn[linenum] = new wchar_t[textlen + 1];
+				while(ch < textlen && text[ch] == ' ')
+					++ch; // no line starts with a space
+				if(ch >= textlen)
+					break;
 
-				textDyn[linenum][n] = text[ch];
-				textDyn[linenum][n+1] = 0;
+				wchar_t *line = new wchar_t[textlen + 4]; // room for "..."
+				textDyn[linenum] = line;
+				u32 n = 0;
+				int lastSpaceN = -1;
+				u32 lastSpaceCh = 0;
 
-				if(text[ch] == ' ' || ch == textlen-1)
+				while(ch < textlen)
 				{
-					if(fontSystem[currentSize]->getWidth(textDyn[linenum]) > maxWidth)
+					line[n] = text[ch];
+					line[n+1] = 0;
+
+					if(n > 0 && fontSystem[currentSize]->getWidth(line) > maxWidth)
 					{
-						if(lastSpace >= 0)
+						if(lastSpaceN > 0)
 						{
-							textDyn[linenum][lastSpaceIndex] = 0; // discard space, and everything after
-							ch = lastSpace; // go backwards to the last space
-							lastSpace = -1; // we have used this space
-							lastSpaceIndex = -1;
+							line[lastSpaceN] = 0; // end the line at its last space
+							ch = lastSpaceCh + 1;
 						}
-						++linenum;
-						n = -1;
+						else
+						{
+							line[n] = 0; // a word wider than the line: split it
+						}
+						break;
 					}
-					else if(ch == textlen-1)
+					if(text[ch] == ' ')
 					{
-						++linenum;
+						lastSpaceN = n;
+						lastSpaceCh = ch;
 					}
+					++ch;
+					++n;
 				}
-				if(text[ch] == ' ' && n >= 0)
-				{
-					lastSpace = ch;
-					lastSpaceIndex = n;
-				}
+				++linenum;
+			}
+
+			// more text than lines: end the last line with "..."
+			while(ch < textlen && text[ch] == ' ')
 				++ch;
-				++n;
+			if(ch < textlen && linenum > 0)
+			{
+				wchar_t *last = textDyn[linenum-1];
+				int len = wcslen(last);
+				while(1)
+				{
+					while(len > 0 && last[len-1] == ' ')
+						--len;
+					last[len] = '.'; last[len+1] = '.'; last[len+2] = '.'; last[len+3] = 0;
+					if(len == 0 || fontSystem[currentSize]->getWidth(last) <= maxWidth)
+						break;
+					--len;
+				}
 			}
 			textDynNum = linenum;
 		}
@@ -404,6 +435,8 @@ void GuiText::Draw()
 
 		if(alignmentVert == ALIGN_MIDDLE)
 			voffset = (lineheight >> 1) * (1-textDynNum);
+		else if(alignmentVert == ALIGN_BOTTOM)
+			voffset = -lineheight * (textDynNum-1); // grow upwards, not past the bottom
 
 		int left = this->GetLeft();
 		int top  = this->GetTop() + voffset;

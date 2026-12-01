@@ -189,13 +189,20 @@ parsecallback (void *arg)
  * libOGC provides a nice wrapper for LWP access.
  * This function sets up a new local queue and attaches the thread to it.
  ***************************************************************************/
+// Own stacks, not libogc's 8 KB default from the kernel heap (see menu.cpp,
+// InitGUIThreads).
+#ifdef HW_RVL
+static u8 devicestack[16*1024] ATTRIBUTE_ALIGN(32);
+#endif
+static u8 parsestack[32*1024] ATTRIBUTE_ALIGN(32);
+
 void
 InitDeviceThread()
 {
 #ifdef HW_RVL
-	LWP_CreateThread (&devicethread, devicecallback, NULL, NULL, 0, 40);
+	LWP_CreateThread (&devicethread, devicecallback, NULL, devicestack, sizeof(devicestack), 40);
 #endif
-	LWP_CreateThread (&parsethread, parsecallback, NULL, NULL, 0, 80);
+	LWP_CreateThread (&parsethread, parsecallback, NULL, parsestack, sizeof(parsestack), 80);
 }
 
 /****************************************************************************

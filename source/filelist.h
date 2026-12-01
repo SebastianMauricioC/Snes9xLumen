@@ -269,6 +269,43 @@ extern const u32	bg_game_selection_entry_png_size;
 
 extern const u8		bg_preview_png[];
 extern const u32	bg_preview_png_size;
+// Sidebar / Console menu layouts
+extern const u8		sidebar_png[];
+extern const u32	sidebar_png_size;
+extern const u8		sidebar_item_png[];
+extern const u32	sidebar_item_png_size;
+extern const u8		sidebar_item_over_png[];
+extern const u32	sidebar_item_over_png_size;
+extern const u8		sidebar_item_active_png[];
+extern const u32	sidebar_item_active_png_size;
+extern const u8		bg_preview_small_png[];
+extern const u32	bg_preview_small_png_size;
+extern const u8		cover_card_png[];
+extern const u32	cover_card_png_size;
+extern const u8		cover_card_over_png[];
+extern const u32	cover_card_over_png_size;
+extern const u8		cover_placeholder_png[];
+extern const u32	cover_placeholder_png_size;
+extern const u8		cover_folder_png[];
+extern const u32	cover_folder_png_size;
+extern const u8		button_round_png[];
+extern const u32	button_round_png_size;
+extern const u8		button_round_over_png[];
+extern const u32	button_round_over_png_size;
+
+// restyled settings screens
+extern const u8		settings_row_png[];
+extern const u32	settings_row_png_size;
+extern const u8		settings_row_over_png[];
+extern const u32	settings_row_over_png_size;
+extern const u8		settings_tile_file_png[];
+extern const u32	settings_tile_file_png_size;
+extern const u8		settings_tile_menu_png[];
+extern const u32	settings_tile_menu_png_size;
+extern const u8		settings_tile_network_png[];
+extern const u32	settings_tile_network_png_size;
+extern const u8		settings_tile_credits_png[];
+extern const u32	settings_tile_credits_png_size;
 
 extern const u8		scrollbar_png[];
 extern const u32	scrollbar_png_size;

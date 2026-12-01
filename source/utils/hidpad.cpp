@@ -17,11 +17,11 @@
  * - Controllers that already have their own driver in Snes9x RX are left
  *   to it (see ownDriver below).
  * - Everything (USB, ini files, decoding) runs in its own thread with a
- *   64 KB stack. UpdatePads() runs on the GUI thread, whose stack is only
- *   8 KB: a fopen() through libfat there overflows it and corrupts memory.
- *   The stack is allocated by libogc: with a static array passed to
- *   LWP_CreateThread, libogc2 3.x corrupted other threads (crash at the
- *   first fopen() of the main thread, reproduced in Dolphin).
+ *   64 KB stack, so UpdatePads() (on the GUI thread) only copies the
+ *   results: no file or USB work on the GUI thread's stack.
+ *   The stack is a static array, like the video thread's: with a NULL
+ *   stack, libogc 2.3.1 takes it from its small kernel heap and 64 KB
+ *   breaks the app at boot (reproduced in Dolphin).
  ***************************************************************************/
 
 #ifdef HW_RVL
@@ -83,6 +83,7 @@ static bool playerUsed[MAX_PLAYERS];
 static lwp_t hidThread = LWP_THREAD_NULL;
 static mutex_t hidMutex = LWP_MUTEX_NULL;
 static volatile bool hidRunning = false;
+static u8 hidStack[THREAD_STACK] ATTRIBUTE_ALIGN(32);
 
 static s32 rejected[MAX_REJECTED];   // devices with no configuration
 static int numRejected = 0;
@@ -285,6 +286,7 @@ static void openDevice(const usb_device_entry *e)
 			rejected[numRejected++] = e->device_id;
 		return;
 	}
+	HIDConfigUseHomeButton(&s->cfg);   // PS button: menu, Share: Select
 
 	s32 fd;
 	if (USB_OpenDevice(e->device_id, e->vid, e->pid, &fd) < 0)
@@ -445,7 +447,7 @@ void HIDPad_ScanPads(void)
 	if (LWP_MutexInit(&hidMutex, false) < 0)
 		return;
 	hidRunning = true;
-	if (LWP_CreateThread(&hidThread, hidThreadMain, NULL, NULL, THREAD_STACK, THREAD_PRIORITY) < 0)
+	if (LWP_CreateThread(&hidThread, hidThreadMain, NULL, hidStack, THREAD_STACK, THREAD_PRIORITY) < 0)
 	{
 		hidRunning = false;
 		hidThread = LWP_THREAD_NULL;

@@ -683,7 +683,8 @@ class GuiText : public GuiElement
 		//!Enables/disables text wrapping
 		//!\param w Wrapping on/off
 		//!\param width Maximum width (0 to disable)
-		void SetWrap(bool w, int width = 0);
+		//!\param lines Maximum number of lines (1 to 20); text that does not fit ends with "..."
+		void SetWrap(bool w, int width = 0, int lines = 20);
 		//!Sets the font color
 		//!\param c Font color
 		void SetColor(GXColor c);
@@ -712,6 +713,7 @@ class GuiText : public GuiElement
 		int textScrollDelay; //!< Scrolling speed
 		u16 style; //!< FreeTypeGX style attributes
 		bool wrap; //!< Wrapping toggle
+		int maxLines; //!< Maximum number of wrapped lines
 };
 
 //!Display, manage, and manipulate tooltips in the GUI
@@ -1056,6 +1058,62 @@ class GuiFileBrowser : public GuiElement
 		int selectedItem;
 		int numEntries;
 		bool listChanged;
+};
+
+#define COVER_PAGESIZE 5
+
+//!Horizontal row of game covers for the Console menu layout.
+//!Uses the same browser state as GuiFileBrowser (browser, browserList).
+//!Covers are not loaded here: Update() runs on the GUI thread (8 KB stack),
+//!so the menu loads them on the main thread through NeedsCover()/SetCover().
+class GuiCoverBrowser : public GuiElement
+{
+	public:
+		GuiCoverBrowser(int w, int h);
+		~GuiCoverBrowser();
+		void ResetState();
+		void SetFocus(int f);
+		void Draw();
+		void TriggerUpdate();
+		void Update(GuiTrigger * t);
+		//!Browser index card i must show, or -1 if its cover is up to date
+		int NeedsCover(int i);
+		//!Show a decoded cover (NULL: placeholder) on card i for browser index idx
+		void SetCover(int i, int idx, u8 * img, int w, int h);
+		GuiButton * coverList[COVER_PAGESIZE];
+	protected:
+		GuiImage * cardImg[COVER_PAGESIZE];
+		GuiImage * cardOverImg[COVER_PAGESIZE];
+		GuiImage * coverImg[COVER_PAGESIZE];
+		GuiText * coverTxt[COVER_PAGESIZE];
+		int coverIndex[COVER_PAGESIZE];   // browser index shown by each card
+
+		GuiButton * arrowLeftBtn;
+		GuiButton * arrowRightBtn;
+		GuiImage * arrowLeftImg;
+		GuiImage * arrowLeftOverImg;
+		GuiImage * arrowRightImg;
+		GuiImage * arrowRightOverImg;
+
+		GuiImageData * card;
+		GuiImageData * cardOver;
+		GuiImageData * placeholder;
+		GuiImageData * folder;
+		GuiImageData * arrowLeft;
+		GuiImageData * arrowLeftOver;
+		GuiImageData * arrowRight;
+		GuiImageData * arrowRightOver;
+
+		GuiSound * btnSoundOver;
+		GuiSound * btnSoundClick;
+		GuiTrigger * trigA;
+		GuiTrigger * trig2;
+		GuiTrigger * trigHeldA;
+
+		int selectedItem;
+		int numEntries;
+		bool listChanged;
+		void Shift(int delta);
 };
 
 #endif

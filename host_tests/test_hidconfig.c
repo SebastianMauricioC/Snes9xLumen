@@ -171,12 +171,63 @@ static void test_wiistation_format(void)
     CHECK(HIDConfigToGameCube(&c, st.buttons) == HID_GC_Z, "Select -> Z");
 }
 
+static u16 decode_home(controller *c, const u8 *pkt, hidPadState *st)
+{
+    HIDConfigDecode(c, pkt, 0, st);
+    return HIDConfigToGameCube(c, st->buttons);
+}
+
+static void test_home_button(void)
+{
+    /* DualShock 4 (Nintendont file): PS opens the menu, Share is Select,
+     * R1 is R and L1 is L. */
+    controller c;
+    hidPadState st;
+    u8 p[64] = { 0x01, 0x80, 0x80, 0x80, 0x80, 0x08 /* hat neutral */ };
+    CHECK(HIDConfigGetBuiltin(0x054C, 0x05C4, &c, NULL), "DS4 built in");
+    CHECK(HIDConfigUseHomeButton(&c) == 1, "DS4 gets the PS button");
+    CHECK(HIDConfigUseHomeButton(&c) == 0, "applied once only");
+    CHECK(decode_home(&c, p, &st) == 0 && !(st.buttons & HID_BTN_HOME), "idle DS4");
+    p[6] = 0x10;  /* Share */
+    CHECK(decode_home(&c, p, &st) == HID_GC_Z && !(st.buttons & HID_BTN_HOME), "Share -> Select (GameCube Z), no menu");
+    p[6] = 0x02;  /* R1 */
+    CHECK(decode_home(&c, p, &st) == HID_GC_R, "R1 -> R");
+    p[6] = 0x01;  /* L1 */
+    CHECK(decode_home(&c, p, &st) == HID_GC_L, "L1 -> L");
+    p[6] = 0x20;  /* Options */
+    CHECK(decode_home(&c, p, &st) == HID_GC_START, "Options -> Start");
+    p[6] = 0; p[7] = 0x01;  /* PS */
+    CHECK(decode_home(&c, p, &st) == 0 && (st.buttons & HID_BTN_HOME), "PS -> menu");
+    p[7] = 0x02;  /* touchpad click */
+    decode_home(&c, p, &st);
+    CHECK(!(st.buttons & HID_BTN_HOME), "touchpad click is not the menu");
+
+    /* DualSense: Create is Select, PS (byte 10) opens the menu */
+    u8 q[64] = { 0x01, 0x80, 0x80, 0x80, 0x80, 0, 0, 0, 0x08 };
+    CHECK(HIDConfigGetBuiltin(0x054C, 0x0CE6, &c, NULL), "DualSense built in");
+    CHECK(HIDConfigUseHomeButton(&c) == 1, "DualSense gets the PS button");
+    q[9] = 0x10;  /* Create */
+    CHECK(decode_home(&c, q, &st) == HID_GC_Z && !(st.buttons & HID_BTN_HOME), "Create -> Select");
+    q[9] = 0; q[10] = 0x01;  /* PS */
+    decode_home(&c, q, &st);
+    CHECK(st.buttons & HID_BTN_HOME, "DualSense PS -> menu");
+
+    /* other pads keep Nintendont's Power key */
+    CHECK(HIDConfigGetBuiltin(0x0079, 0x0006, &c, NULL), "generic pad built in");
+    CHECK(HIDConfigUseHomeButton(&c) == 0, "generic pad unchanged");
+    /* a custom DS4 file with Power elsewhere is left alone */
+    CHECK(HIDConfigGetBuiltin(0x054C, 0x05C4, &c, NULL), "DS4 built in");
+    c.Power.Offset = 7; c.Power.Mask = 0x01;
+    CHECK(HIDConfigUseHomeButton(&c) == 0 && !c.Select.Mask, "custom Power key kept");
+}
+
 int main(int argc, char **argv)
 {
     test_dualsense();
     test_gc_adapter();
     test_splitter();
     test_wiistation_format();
+    test_home_button();
     if (argc > 1) test_shipped(argv[1]);
     printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

@@ -1,20 +1,40 @@
-> **This is a fork of [niuus/Snes9xRX](https://github.com/niuus/Snes9xRX).**
->
-> ## What's different in this fork
->
-> - **Generic USB controllers, like in Nintendont.** 42 controllers and adapters
->   from Nintendont's list are built in (DualShock 4 v2, DualSense, Wii U GameCube
->   adapter, Mayflash, Logitech, 8BitDo...). Each one works as the GameCube
->   controller of its player, in the menus and in games, up to 4 players.
-> - **Nintendont's ini files are read as is** (`controllers/VID_PID.ini`,
->   `controller.ini`, on SD or USB) to add or change a controller.
-> - **Menu button on USB pads:** the config's `Power` key (Share on a DualShock 4).
-> - **Fixed:** a crash with any non-DS3 USB controller plugged in (the DualShock 3
->   driver used a device it never opened, every frame).
-> - The Credits screen shows the USB controllers status. GitHub Actions builds the
->   `.dol`.
->
-> Details: [docs/USB_Controllers.md](docs/USB_Controllers.md).
+<img src="hbc/icon.png" alt="Snes9x Lumen" width="256">
+
+# Snes9x Lumen
+
+A Super Nintendo / Super Famicom emulator for the Wii, forked from
+[Snes9x RX](https://github.com/niuus/Snes9xRX) by NiuuS (itself a fork of
+[Snes9x GX](https://github.com/dborth/snes9xgx) by Tantric, a port of
+[Snes9x](https://github.com/snes9xgit/snes9x)). The emulation core and every
+Snes9x RX feature are unchanged; Lumen changes the menus, adds USB controllers
+and fixes several crashes.
+
+## What's new in Snes9x Lumen
+
+- **A new light menu**, with three layouts (Settings > Menu > Menu Layout):
+  - **Sidebar**: the game list with a navigation sidebar and a preview.
+  - **Console**: a row of cover cards with round buttons, like a console home screen.
+  - **Classic**: the original Snes9x RX screen.
+- **Restyled settings**: section rows with icons, option lists with
+  right-aligned values, and calm ambient menu music.
+- **USB controllers out of the box, like Nintendont.** 42 controllers and
+  adapters from Nintendont's list are built in (DualShock 4, DualSense, Wii U
+  GameCube adapter, Mayflash, Logitech, 8BitDo...), up to 4 players, in the menus
+  and in games. Nintendont's ini files are read as is (`controllers/VID_PID.ini`).
+- **Menu button on USB pads**: the PS button on DualShock 4 / DualSense (Share /
+  Create is the SNES SELECT), the config's `Power` key on other pads.
+- **Fixes**: the Wiimote pointer selecting the wrong button (and the repeating
+  hover sound), random crashes in the Wiimote driver, a freeze of the Console
+  layout with long game names, a crash with non-DS3 USB pads plugged in.
+- More Spanish translations, and long translated names fit in the option lists.
+- Built with the official devkitPro toolchain (libogc 2.3.1); GitHub Actions
+  builds the `.dol`.
+
+Details: [docs/USB_Controllers.md](docs/USB_Controllers.md). Settings, saves,
+cheats and screenshots stay in the `Snes9xRX` folder, so an existing Snes9x RX
+setup keeps working.
+
+The rest of this file is the Snes9x RX manual, which applies to Snes9x Lumen too.
 
 # Snes9x RX
 https://github.com/niuus/snes9xrx/

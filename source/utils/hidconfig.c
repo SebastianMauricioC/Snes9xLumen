@@ -230,6 +230,49 @@ int HIDConfigParse(const char *Data, u32 DeviceVID, u32 DevicePID, controller *o
     return 1;
 }
 
+/* Controllers with a dedicated Home/PS button, at a known place of their
+ * report. Nintendont's files put the menu ("Power") on Share / Create, which
+ * a SNES game uses as SELECT: for these pads the PS button opens the menu,
+ * Share / Create becomes SELECT (so R1 is R) and L1 is L too. */
+static const struct
+{
+    u16 vid, pid;
+    u8 shareOffset, shareMask;   /* where Nintendont's Power key is */
+    u8 homeOffset, homeMask;     /* the PS button */
+    u8 l1Offset, l1Mask;
+} homeButtons[] = {
+    { 0x054C, 0x05C4, 6, 0x10,  7, 0x01, 6, 0x01 },   /* DualShock 4 v1 */
+    { 0x054C, 0x09CC, 6, 0x10,  7, 0x01, 6, 0x01 },   /* DualShock 4 v2 */
+    { 0x054C, 0x0CE6, 9, 0x10, 10, 0x01, 9, 0x01 },   /* DualSense */
+    { 0x054C, 0x0DF2, 9, 0x10, 10, 0x01, 9, 0x01 },   /* DualSense Edge */
+    { 0x2C22, 0x2000, 6, 0x10,  7, 0x01, 6, 0x01 },   /* Qanba Drone (PS4 mode) */
+};
+
+int HIDConfigUseHomeButton(controller *c)
+{
+    u32 i;
+    if (c->Select.Mask)
+        return 0;   /* the file has its own Select key */
+    for (i = 0; i < sizeof(homeButtons) / sizeof(homeButtons[0]); i++)
+    {
+        if (homeButtons[i].vid != c->VID || homeButtons[i].pid != c->PID)
+            continue;
+        /* only when Power is still Share / Create (a custom file may differ) */
+        if (c->Power.Offset != homeButtons[i].shareOffset || c->Power.Mask != homeButtons[i].shareMask)
+            return 0;
+        c->Select = c->Power;
+        c->Power.Offset = homeButtons[i].homeOffset;
+        c->Power.Mask = homeButtons[i].homeMask;
+        if (!c->L1.Mask)
+        {
+            c->L1.Offset = homeButtons[i].l1Offset;
+            c->L1.Mask = homeButtons[i].l1Mask;
+        }
+        return 1;
+    }
+    return 0;
+}
+
 int HIDConfigGetBuiltin(u32 DeviceVID, u32 DevicePID, controller *out, hidRumbleConfig *rumble)
 {
     u32 i;

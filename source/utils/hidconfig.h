@@ -179,6 +179,11 @@ int HIDConfigParse(const char *Data, u32 DeviceVID, u32 DevicePID, controller *o
 // Built-in table lookups. Return 0 when the device is not in the table.
 int HIDConfigGetBuiltin(u32 DeviceVID, u32 DevicePID, controller *out, hidRumbleConfig *rumble);
 
+// For pads with a known Home/PS button (DualShock 4, DualSense...): the menu
+// moves to that button and Nintendont's Power key (Share) becomes Select.
+// Returns 1 when the config was changed.
+int HIDConfigUseHomeButton(controller *c);
+
 /* Decoded state of one pad, in the terms of the controller struct:
  * A/B/X/Y are the fields of that name (A=Square, B=Cross, X=Circle,
  * Y=Triangle in WiiStation terms; B, A, X, Y of a Nintendont file). */

@@ -10,17 +10,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build (libogc2 image, same as the nightly builds)
+      - name: Build (official devkitPro toolchain)
         run: |
-          docker run --rm -v "$PWD:/repo" ghcr.io/extremscorner/libogc2:latest sh /repo/tools/docker_build.sh
+          docker run --rm -v "$PWD:/repo" devkitpro/devkitppc:20220821 sh /repo/tools/docker_build.sh
       - name: Package for the SD card
         run: |
-          mkdir -p dist/apps/Snes9xRX
-          cp hbc/* dist/apps/Snes9xRX/
-          cp executables/snes9xrx-wii.dol dist/apps/Snes9xRX/boot.dol
+          mkdir -p dist/apps/Snes9xLumen
+          cp hbc/* dist/apps/Snes9xLumen/
+          cp executables/snes9xrx-wii.dol dist/apps/Snes9xLumen/boot.dol
       - uses: actions/upload-artifact@v4
         with:
-          name: Snes9xRX-wii
+          name: Snes9xLumen-wii
           path: dist/
   host-test:
     runs-on: ubuntu-latest

@@ -79,23 +79,24 @@ GuiOptionBrowser::GuiOptionBrowser(int w, int h, OptionList * l)
 
 	for(int i=0; i<PAGESIZE; i++)
 	{
-		optionTxt[i] = new GuiText(NULL, 20, (GXColor){0, 0, 0, 0xff});
+		// row: name on the left, value right-aligned in the accent color
+		optionTxt[i] = new GuiText(NULL, 20, (GXColor){43, 47, 54, 0xff});
 		optionTxt[i]->SetAlignment(ALIGN_LEFT, ALIGN_MIDDLE);
-		optionTxt[i]->SetPosition(8,0);
-		optionTxt[i]->SetMaxWidth(370);
+		optionTxt[i]->SetPosition(18,0);
+		optionTxt[i]->SetMaxWidth(232);
 
-		optionVal[i] = new GuiText(NULL, 20, (GXColor){0, 0, 0, 0xff});
-		optionVal[i]->SetAlignment(ALIGN_LEFT, ALIGN_MIDDLE);
-		optionVal[i]->SetPosition(250,0);
+		optionVal[i] = new GuiText(NULL, 20, (GXColor){30, 136, 229, 0xff});
+		optionVal[i]->SetAlignment(ALIGN_RIGHT, ALIGN_MIDDLE);
+		optionVal[i]->SetPosition(-14,0);
 
 		optionBg[i] = new GuiImage(bgOptionsEntry);
 
-		optionBtn[i] = new GuiButton(512,30);
+		optionBtn[i] = new GuiButton(500,30);
 		optionBtn[i]->SetParent(this);
 		optionBtn[i]->SetLabel(optionTxt[i], 0);
 		optionBtn[i]->SetLabel(optionVal[i], 1);
 		optionBtn[i]->SetImageOver(optionBg[i]);
-		optionBtn[i]->SetPosition(0,30*i+3);
+		optionBtn[i]->SetPosition(6,30*i+3);
 		optionBtn[i]->SetTrigger(trigA);
 		optionBtn[i]->SetTrigger(trig2);
 		optionBtn[i]->SetSoundClick(btnSoundClick);
@@ -145,10 +146,10 @@ void GuiOptionBrowser::SetCol1Position(int x)
 		optionTxt[i]->SetPosition(x,0);
 }
 
+// Values are right-aligned at the end of the row and each name gets the room
+// its value leaves (see Update), so the column given by the menus is unused.
 void GuiOptionBrowser::SetCol2Position(int x)
 {
-	for(int i=0; i<PAGESIZE; i++)
-		optionVal[i]->SetPosition(x,0);
 }
 
 void GuiOptionBrowser::SetFocus(int f)
@@ -288,6 +289,10 @@ void GuiOptionBrowser::Update(GuiTrigger * t)
 
 				optionTxt[i]->SetText(options->name[next]);
 				optionVal[i]->SetText(options->value[next]);
+				// the name may use the row up to its value (500 px row,
+				// 18 px left and 14 px right margins, 16 px gap)
+				int valueWidth = options->value[next][0] ? optionVal[i]->GetTextWidth() : 0;
+				optionTxt[i]->SetMaxWidth(500 - 18 - 14 - 16 - valueWidth);
 				optionIndex[i] = next;
 				next = this->FindMenuItem(next, 1);
 			}

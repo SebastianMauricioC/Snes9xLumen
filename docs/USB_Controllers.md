@@ -1,6 +1,6 @@
 # Generic USB controllers (Nintendont style)
 
-Snes9x RX supports the USB controllers and adapters that
+Snes9x Lumen supports the USB controllers and adapters that
 [Nintendont](https://github.com/FIX94/Nintendont) supports, the same way:
 
 - **No setup.** The 42 controllers of Nintendont's list are built in
@@ -15,9 +15,11 @@ Snes9x RX supports the USB controllers and adapters that
   found. On the Wii U GameCube adapter, port N stays player N, as on a
   GameCube.
 - **Menu button**: the controller's `Power` key from Nintendont's config
-  opens the menu, like Home on a Wii Remote (DualShock 4: **Share**,
-  DualSense: **Create**, Wii U GameCube adapter: **L+R+Z+Start**). The usual
-  ways work too: right stick to the left, or Start+A+B.
+  opens the menu, like Home on a Wii Remote (Wii U GameCube adapter:
+  **L+R+Z+Start**). On pads with a PS button (DualShock 4, DualSense,
+  DualSense Edge, Qanba Drone in PS4 mode) the **PS button** opens the menu
+  instead, and Share / Create is the SNES **SELECT** button, with L1/R1 as
+  L/R. The usual ways work too: right stick to the left, or Start+A+B.
 - Plug and unplug at any time; new controllers are picked up within about
   two seconds.
 - The status line in **Settings > Credits** shows `USB controllers: N pads`.
@@ -40,7 +42,7 @@ Snes9x RX supports the USB controllers and adapters that
 | 0E6F_0185, 0079_181C | Switch wired pads |
 | ... | the rest of `controllers/` |
 
-Controllers that already have their own driver in Snes9x RX are left to it:
+Controllers that already have their own driver in Snes9x Lumen are left to it:
 DualShock 3 (SickSaxis), Retrode, wired Xbox 360, Mayflash PC044/MF105 and
 the Speedlink Hornet. The Hornet uses the same USB IDs as the first
 DualShock 4 (054C_05C4), so that DualShock 4 is still handled by the
@@ -61,7 +63,7 @@ Files use Nintendont's format (`A=`, `B=`, `X=`, `Y=`, `Z=`, `L=`, `R=`,
 `S=`, `Left=`... with `offset,mask` values, see
 [Nintendont's guide](https://gbatemp.net/threads/nintendont-custom-controller-configuration-file.633068/)
 and its `HID_Test.dol`). Nintendont's `Z` is the GameCube Z button, which
-Snes9x RX uses as **Select** by default.
+Snes9x Lumen uses as **Select** by default.
 
 WiiStation's format is accepted too: `KeyA`/`KeyB`/`KeyX`/`KeyY` =
 Square/Cross/Circle/Triangle become B/A/X/Y, `KeyL1`/`KeyL2` = L,
@@ -90,11 +92,17 @@ Square/Cross/Circle/Triangle become B/A/X/Y, `KeyL1`/`KeyL2` = L,
 
 ## Building
 
-The nightly builds use the `ghcr.io/extremscorner/libogc2:latest` image.
+Build with the official devkitPro toolchain image `devkitpro/devkitppc:20220821`
+(devkitPPC r41, libogc 2.3.1, libfat 1.1.5). Builds with the libogc2 3.x image
+(`ghcr.io/extremscorner/libogc2`) and with devkitppc:20261102 (libogc 3.2.1)
+crashed at random when opening files. That was before the GUI threads got
+their own stacks (they overflowed libogc's 8 KB default into the kernel heap),
+which may have been the cause; those toolchains have not been tried since.
+
 With Docker, from the repository root (LF line endings):
 
 ```
-docker run --rm -v "$PWD:/repo" ghcr.io/extremscorner/libogc2:latest sh /repo/tools/docker_build.sh
+docker run --rm -v "$PWD:/repo" devkitpro/devkitppc:20220821 sh /repo/tools/docker_build.sh
 ```
 
 The result is `executables/snes9xrx-wii.dol`.

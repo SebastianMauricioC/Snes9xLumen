@@ -22,8 +22,10 @@
 #include "filter.h"
 #include "filelist.h"
 
-#define APPNAME 			"Snes9x RX"
+#define APPNAME 			"Snes9x Lumen"
 #define APPVERSION 			"5.6.0"
+enum { MENU_LAYOUT_SIDEBAR = 0, MENU_LAYOUT_CONSOLE, MENU_LAYOUT_CLASSIC, MENU_LAYOUT_COUNT };
+
 #define APPFOLDER 			"Snes9xRX"
 #define PREF_FILE_NAME		"settingsRX.xml"
 
@@ -128,6 +130,7 @@ struct SGCSettings{
 	char	ArtworkFolder[MAXPATHLEN]; 	// Path to artwork files
 	char 	ImageFolder[MAXPATHLEN]; 	// Saved image folder path 
 	int		HideSRAMSaving;
+	int		MenuLayout;	// MENU_LAYOUT_*
 	int		AutoloadGame;
 
 	char	smbip[80];

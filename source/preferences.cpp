@@ -183,6 +183,7 @@ preparePrefsData ()
 	createXMLSetting("language", "Language", toStr(GCSettings.language));
 	createXMLSetting("PreviewImage", "Preview Image", toStr(GCSettings.PreviewImage));
 	createXMLSetting("HideSRAMSaving", "Hide New SRAM button", toStr(GCSettings.HideSRAMSaving));
+	createXMLSetting("MenuLayout", "Menu Layout", toStr(GCSettings.MenuLayout));
 	createXMLSetting("DisplayVM", "Display Virtual Memory", toStr(GCSettings.DisplayVM));
 
 	createXMLSection("Controller", "Controller Settings");
@@ -385,6 +386,7 @@ decodePrefsData ()
 			loadXMLSetting(&GCSettings.language, "language");
 			loadXMLSetting(&GCSettings.PreviewImage, "PreviewImage");
 			loadXMLSetting(&GCSettings.HideSRAMSaving, "HideSRAMSaving");
+			loadXMLSetting(&GCSettings.MenuLayout, "MenuLayout");
 			loadXMLSetting(&GCSettings.DisplayVM, "DisplayVM");
 
 			// Controller Settings
@@ -434,6 +436,8 @@ void FixInvalidSettings()
 		GCSettings.xshift = 0;
 	if(!(GCSettings.yshift > -50 && GCSettings.yshift < 50))
 		GCSettings.yshift = 0;
+	if(GCSettings.MenuLayout < 0 || GCSettings.MenuLayout >= MENU_LAYOUT_COUNT)
+		GCSettings.MenuLayout = MENU_LAYOUT_SIDEBAR;
 	if(!(GCSettings.MusicVolume >= 0 && GCSettings.MusicVolume <= 100))
 		GCSettings.MusicVolume = 20;
 	if(!(GCSettings.SFXVolume >= 0 && GCSettings.SFXVolume <= 100))
@@ -491,6 +495,7 @@ DefaultSettings ()
 	GCSettings.DisplayVM = 0; // Disabled by default
 	GCSettings.PreviewImage = 0;
 	GCSettings.HideSRAMSaving = 0;
+	GCSettings.MenuLayout = MENU_LAYOUT_SIDEBAR;
 
 #ifdef HW_RVL
 	GCSettings.language = CONF_GetLanguage();
