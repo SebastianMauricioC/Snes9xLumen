@@ -1070,7 +1070,7 @@ class GuiFileBrowser : public GuiElement
 		bool listChanged;
 };
 
-#define COVER_PAGESIZE 4
+#define COVER_PAGESIZE 3
 
 //!Horizontal row of game covers for the Console menu layout.
 //!Uses the same browser state as GuiFileBrowser (browser, browserList).

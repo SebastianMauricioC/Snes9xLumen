@@ -125,10 +125,10 @@ def build():
     out["bg_preview_tall.png"] = card(180, 268, 14)
     out["bg_preview_square.png"] = card(240, 240, 14)
     out["bg_preview_wide.png"] = card(255, 190, 14)
-    out["cover_card_square.png"] = cover_card(128, 128, False)
-    out["cover_card_square_over.png"] = cover_card(128, 128, True)
-    out["cover_card_wide.png"] = cover_card(128, 98, False)
-    out["cover_card_wide_over.png"] = cover_card(128, 98, True)
+    out["cover_card_square.png"] = cover_card(168, 168, False)
+    out["cover_card_square_over.png"] = cover_card(168, 168, True)
+    out["cover_card_wide.png"] = cover_card(168, 124, False)
+    out["cover_card_wide_over.png"] = cover_card(168, 124, True)
     return out
 
 

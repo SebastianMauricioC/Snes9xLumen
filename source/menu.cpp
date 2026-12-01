@@ -1395,16 +1395,16 @@ static int MenuGameSelectionConsole()
 
 	GuiText sectionTxt("Choose Game", 18, colMuted);
 	sectionTxt.SetAlignment(ALIGN_LEFT, ALIGN_TOP);
-	sectionTxt.SetPosition(44, 100);
+	sectionTxt.SetPosition(44, 96);
 	sectionTxt.SetMaxWidth(400);
 
 	GuiText countTxt(NULL, 18, colMuted);
 	countTxt.SetAlignment(ALIGN_RIGHT, ALIGN_TOP);
-	countTxt.SetPosition(-44, 100);
+	countTxt.SetPosition(-44, 96);
 
-	GuiCoverBrowser coverBrowser(608, 208);
+	GuiCoverBrowser coverBrowser(608, 212);
 	coverBrowser.SetAlignment(ALIGN_CENTRE, ALIGN_TOP);
-	coverBrowser.SetPosition(0, 126);
+	coverBrowser.SetPosition(0, 118);
 	ResetBrowser();
 
 	GuiText nameTxt(NULL, 24, colText);

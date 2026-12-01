@@ -14,12 +14,12 @@
 #include "gui.h"
 #include "../filebrowser.h"
 
-#define CARD_W     128
-#define CARD_H     176
+#define CARD_W     168   // a slot: the widest card (square, wide)
+#define CARD_H     190
 #define CARD_GAP   8
 #define ARROW_W    32
-#define COVER_MAXW 116.0f
-#define COVER_MAXH 164.0f
+#define COVER_MAXW 124.0f   // in the tall card (136x188)
+#define COVER_MAXH 176.0f
 
 GuiCoverBrowser::GuiCoverBrowser(int w, int h)
 {
@@ -98,7 +98,7 @@ GuiCoverBrowser::GuiCoverBrowser(int w, int h)
 		coverTxt[i] = new GuiText(NULL, 16, (GXColor){43, 47, 54, 255});
 		coverTxt[i]->SetAlignment(ALIGN_CENTRE, ALIGN_BOTTOM);
 		coverTxt[i]->SetPosition(0, -12);
-		coverTxt[i]->SetWrap(true, CARD_W - 18, 2);
+		coverTxt[i]->SetWrap(true, 136 - 18, 2);   // inside the tall card
 
 		coverIndex[i] = -1;
 
@@ -215,7 +215,7 @@ void GuiCoverBrowser::SetCover(int i, int idx, u8 * img, int w, int h)
 	if(img)
 	{
 		// the card takes the shape of the image: tall, square or wide
-		static const float fit[3][2] = { { COVER_MAXW, COVER_MAXH }, { 116, 116 }, { 116, 84 } };
+		static const float fit[3][2] = { { COVER_MAXW, COVER_MAXH }, { 156, 156 }, { 156, 112 } };
 		int shape = ImageShape(w, h);
 		cardImg[i]->SetImage(cardShape[shape]);
 		cardOverImg[i]->SetImage(cardShapeOver[shape]);
