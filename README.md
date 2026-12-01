@@ -11,6 +11,18 @@ and fixes several crashes.
 
 Snes9x Lumen by Sebastián Mauricio Cabrera ([SebastianMauricioC](https://github.com/SebastianMauricioC)).
 
+<p align="center">
+  <img src="docs/screenshots/console.png" width="640" alt="Console layout: big cover cards for EarthBound, Kirby Super Star and Zelda, with round buttons">
+</p>
+
+| Sidebar layout | Classic layout |
+|:---:|:---:|
+| <img src="docs/screenshots/sidebar.png" width="400" alt="Sidebar layout with the Super Mario Kart cover"> | <img src="docs/screenshots/classic.png" width="400" alt="Classic layout with the Mega Man X cover"> |
+| **Settings** | **Settings > Menu** |
+| <img src="docs/screenshots/settings.png" width="400" alt="Settings sections with icons"> | <img src="docs/screenshots/settings_menu.png" width="400" alt="Menu settings list"> |
+
+Covers downloaded by the app itself (Plus on the game list). Screens captured in Dolphin.
+
 ## What's new in Snes9x Lumen
 
 - **A new light menu**, with three layouts, switched with the **Layout** button
