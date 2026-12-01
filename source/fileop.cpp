@@ -116,6 +116,18 @@ HaltParseThread()
 		usleep(THREAD_SLEEP);
 }
 
+/****************************************************************************
+ * WaitParseThread
+ *
+ * Waits until the parse thread has listed the whole folder (and sorted it).
+ ***************************************************************************/
+void
+WaitParseThread()
+{
+	while(!LWP_ThreadIsSuspended(parsethread))
+		usleep(THREAD_SLEEP);
+}
+
 
 /****************************************************************************
  * devicecallback

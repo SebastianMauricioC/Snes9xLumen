@@ -14,12 +14,12 @@
 #include "gui.h"
 #include "../filebrowser.h"
 
-#define CARD_W     104
-#define CARD_H     144
-#define CARD_GAP   6
+#define CARD_W     128
+#define CARD_H     176
+#define CARD_GAP   8
 #define ARROW_W    32
-#define COVER_MAXW 92.0f
-#define COVER_MAXH 132.0f
+#define COVER_MAXW 116.0f
+#define COVER_MAXH 164.0f
 
 GuiCoverBrowser::GuiCoverBrowser(int w, int h)
 {
@@ -43,6 +43,12 @@ GuiCoverBrowser::GuiCoverBrowser(int w, int h)
 
 	card = new GuiImageData(cover_card_png);
 	cardOver = new GuiImageData(cover_card_over_png);
+	cardShape[SHAPE_TALL] = card;
+	cardShapeOver[SHAPE_TALL] = cardOver;
+	cardShape[SHAPE_SQUARE] = new GuiImageData(cover_card_square_png);
+	cardShapeOver[SHAPE_SQUARE] = new GuiImageData(cover_card_square_over_png);
+	cardShape[SHAPE_WIDE] = new GuiImageData(cover_card_wide_png);
+	cardShapeOver[SHAPE_WIDE] = new GuiImageData(cover_card_wide_over_png);
 	placeholder = new GuiImageData(cover_placeholder_png);
 	folder = new GuiImageData(cover_folder_png);
 
@@ -82,11 +88,14 @@ GuiCoverBrowser::GuiCoverBrowser(int w, int h)
 	{
 		cardImg[i] = new GuiImage(card);
 		cardOverImg[i] = new GuiImage(cardOver);
+		// shorter cards (square, wide covers) stay centred on the row
+		cardImg[i]->SetAlignment(ALIGN_CENTRE, ALIGN_MIDDLE);
+		cardOverImg[i]->SetAlignment(ALIGN_CENTRE, ALIGN_MIDDLE);
 
 		coverImg[i] = new GuiImage(placeholder);
 		coverImg[i]->SetAlignment(ALIGN_CENTRE, ALIGN_MIDDLE);
 
-		coverTxt[i] = new GuiText(NULL, 14, (GXColor){43, 47, 54, 255});
+		coverTxt[i] = new GuiText(NULL, 16, (GXColor){43, 47, 54, 255});
 		coverTxt[i]->SetAlignment(ALIGN_CENTRE, ALIGN_BOTTOM);
 		coverTxt[i]->SetPosition(0, -12);
 		coverTxt[i]->SetWrap(true, CARD_W - 18, 2);
@@ -133,6 +142,11 @@ GuiCoverBrowser::~GuiCoverBrowser()
 
 	delete card;
 	delete cardOver;
+	for(int s = SHAPE_SQUARE; s <= SHAPE_WIDE; s++)
+	{
+		delete cardShape[s];
+		delete cardShapeOver[s];
+	}
 	delete placeholder;
 	delete folder;
 
@@ -200,16 +214,23 @@ void GuiCoverBrowser::SetCover(int i, int idx, u8 * img, int w, int h)
 
 	if(img)
 	{
+		// the card takes the shape of the image: tall, square or wide
+		static const float fit[3][2] = { { COVER_MAXW, COVER_MAXH }, { 116, 116 }, { 116, 84 } };
+		int shape = ImageShape(w, h);
+		cardImg[i]->SetImage(cardShape[shape]);
+		cardOverImg[i]->SetImage(cardShapeOver[shape]);
 		coverImg[i]->SetImage(img, w, h);
-		float scale = COVER_MAXW / w;
-		if(COVER_MAXH / h < scale)
-			scale = COVER_MAXH / h;
+		float scale = fit[shape][0] / w;
+		if(fit[shape][1] / h < scale)
+			scale = fit[shape][1] / h;
 		coverImg[i]->SetScale(scale);
 		coverTxt[i]->SetText(NULL);
 	}
 	else
 	{
 		bool isFolder = browserList[idx].isdir || browserList[idx].icon != ICON_NONE;
+		cardImg[i]->SetImage(card);
+		cardOverImg[i]->SetImage(cardOver);
 		coverImg[i]->SetImage(isFolder ? folder : placeholder);
 		coverImg[i]->SetScale(1);
 		coverTxt[i]->SetText(browserList[idx].displayname);
@@ -307,6 +328,8 @@ void GuiCoverBrowser::Update(GuiTrigger * t)
 					// until the menu provides the cover: placeholder and name
 					bool isFolder = browserList[browser.pageIndex + i].isdir ||
 						browserList[browser.pageIndex + i].icon != ICON_NONE;
+					cardImg[i]->SetImage(card);
+					cardOverImg[i]->SetImage(cardOver);
 					coverImg[i]->SetImage(isFolder ? folder : placeholder);
 					coverImg[i]->SetScale(1);
 					coverTxt[i]->SetText(browserList[browser.pageIndex + i].displayname);

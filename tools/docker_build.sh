@@ -3,7 +3,8 @@
 # root mounted at /repo:
 #   docker run --rm -v "$PWD:/repo" devkitpro/devkitppc:20220821 sh /repo/tools/docker_build.sh
 #
-# devkitPPC r41, libogc 2.3.1, libfat 1.1.5, Mini-XML 2.11 (all in the image).
+# devkitPPC r41, libogc 2.3.1, libfat 1.1.5, Mini-XML 2.11 (all in the image),
+# BearSSL 0.6 (downloaded and checked by tools/build_bearssl.sh).
 # libogc2 3.x / libogc 3.2.1 builds crashed at random (see docs/USB_Controllers.md).
 set -e
 mkdir -p /work && cp -a /repo/. /work && cd /work
@@ -25,6 +26,8 @@ for a in "$@"; do
 done
 WRAP
 chmod +x "$DEVKITPRO/tools/bin/bin2s"
+# BearSSL, for the cover downloads (not in the image)
+sh tools/build_bearssl.sh
 make -f Makefile.wii -j4
 mkdir -p /repo/executables
 cp executables/snes9xrx-wii.dol /repo/executables/

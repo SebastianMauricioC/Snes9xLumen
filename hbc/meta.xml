@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
  <app version="2">
    <name>Snes9x Lumen</name>
-   <coder>NiuuS</coder>
+   <coder>Sebastián Mauricio Cabrera, NiuuS</coder>
    <version>5.6.0</version>
    <release_date>20261122212222</release_date>
    <short_description>Super Nintendo Emulator</short_description>
@@ -10,6 +10,7 @@ A Snes9x RX fork (Snes9x RX by NiuuS, Snes9x GX by Tantric) with:
 - A new light menu: Sidebar and Console layouts, or the classic one.
 - USB controllers out of the box, like Nintendont (DualShock 4, DualSense,
   Wii U GameCube adapter and more), with a menu button.
+- Online covers, screenshots and title screens: press Plus on the game list.
 - Stability fixes for the official libogc toolchain.
 
 Featuring:

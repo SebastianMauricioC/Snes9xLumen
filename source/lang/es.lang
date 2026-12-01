@@ -1080,3 +1080,111 @@ msgstr "Chino (Tradicional)"
 
 msgid "Based on Snes9x RX: https://github.com/niuus/Snes9xRX/"
 msgstr "Basado en Snes9x RX: https://github.com/niuus/Snes9xRX/"
+
+msgid "A: Open     Minus: Change preview     Plus: Covers"
+msgstr "A: Abrir     Menos: Vista previa     Más: Portadas"
+
+msgid "Download covers from the internet? (B: cancel)"
+msgstr "¿Descargar portadas de internet? (B: cancelar)"
+
+msgid "Download covers for the games in this folder? (B: cancel)"
+msgstr "¿Descargar portadas para los juegos de esta carpeta? (B: cancelar)"
+
+msgid "This game"
+msgstr "Este juego"
+
+msgid "All games"
+msgstr "Todos"
+
+msgid "Downloading the cover list..."
+msgstr "Descargando la lista de portadas..."
+
+msgid "Downloading covers..."
+msgstr "Descargando portadas..."
+
+msgid "Downloading cover..."
+msgstr "Descargando portada..."
+
+msgid "hold B to stop"
+msgstr "mantén B para detener"
+
+msgid "Covers downloaded: %d. Not found: %d."
+msgstr "Portadas descargadas: %d. No encontradas: %d."
+
+msgid "Stopped."
+msgstr "Detenido."
+
+msgid "No cover found for this game."
+msgstr "No se encontró portada para este juego."
+
+msgid "All games in this folder already have a cover."
+msgstr "Todos los juegos de esta carpeta ya tienen portada."
+
+msgid "Unable to connect to the cover server."
+msgstr "No se pudo conectar al servidor de portadas."
+
+msgid "Secure connection failed. Check the console's date and time."
+msgstr "Falló la conexión segura. Revisa la fecha y hora de la consola."
+
+msgid "The cover list is not available right now. Try again later."
+msgstr "La lista de portadas no está disponible ahora. Inténtalo más tarde."
+
+msgid "Unable to download the cover list."
+msgstr "No se pudo descargar la lista de portadas."
+
+msgid "Unable to download the cover."
+msgstr "No se pudo descargar la portada."
+
+msgid "Unable to create the covers folder."
+msgstr "No se pudo crear la carpeta de portadas."
+
+msgid "There are no games in this folder."
+msgstr "No hay juegos en esta carpeta."
+
+msgid "stop"
+msgstr "detener"
+
+msgid "Failed: %d."
+msgstr "Fallidas: %d."
+
+msgid "A: Open     Minus: Change preview     Plus: Download"
+msgstr "A: Abrir     Menos: Vista previa     Más: Descargar"
+
+msgid "Download from the internet? (B: cancel)"
+msgstr "¿Descargar de internet? (B: cancelar)"
+
+msgid "Download for the games in this folder? (B: cancel)"
+msgstr "¿Descargar para los juegos de esta carpeta? (B: cancelar)"
+
+msgid "Unable to connect to the image server."
+msgstr "No se pudo conectar al servidor de imágenes."
+
+msgid "The image list is not available right now. Try again later."
+msgstr "La lista de imágenes no está disponible ahora. Inténtalo más tarde."
+
+msgid "Unable to download the image list."
+msgstr "No se pudo descargar la lista de imágenes."
+
+msgid "Unable to download the image."
+msgstr "No se pudo descargar la imagen."
+
+msgid "Downloading the image list..."
+msgstr "Descargando la lista de imágenes..."
+
+msgid "All games in this folder already have one."
+msgstr "Todos los juegos de esta carpeta ya la tienen."
+
+msgid "Unable to create the folder."
+msgstr "No se pudo crear la carpeta."
+
+msgid "Downloading images..."
+msgstr "Descargando imágenes..."
+
+msgid "Downloading image..."
+msgstr "Descargando imagen..."
+
+msgid "Nothing found for this game."
+msgstr "No se encontró nada para este juego."
+
+msgid "Downloaded: %d. Not found: %d."
+msgstr "Descargadas: %d. No encontradas: %d."

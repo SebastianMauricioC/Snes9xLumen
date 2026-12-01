@@ -9,13 +9,16 @@ theme_light.py; this script only writes the images listed in build()).
 - settings_row(_over): a section row of the Settings screen.
 - settings_tile_*: the section icons, white glyphs on colored tiles.
 - bg_options / bg_options_entry: the option list card and its selected row.
+- bg_preview_empty, bg_preview_small_empty: preview boxes behind an image,
+  and their square / wide / tall variants (and the Console cards'), chosen
+  by the shape of the image.
 """
 import argparse
 import os
 from PIL import Image, ImageDraw
 
 from theme_light import (S, CARD, BORDER, MUTED, ACCENT, ACCENT_SOFT, BG, IMAGES,
-                         canvas, finish, card, sheet)
+                         canvas, finish, card, sheet, cover_card)
 
 TILE_COLORS = {
     "file": (30, 136, 229),     # blue
@@ -111,6 +114,21 @@ def build():
     # GuiOptionBrowser: 8 rows of 30 px from y = 3 in a 248 px tall list
     out["bg_options.png"] = options_card(552, 248, 8, 30, 3)
     out["bg_options_entry.png"] = options_entry(500, 30)
+    # preview boxes without the console picture, behind a cover or screenshot
+    # (same sizes and corners as bg_preview / bg_preview_small, theme_light.py)
+    out["bg_preview_empty.png"] = card(255, 268, 14)
+    out["bg_preview_small_empty.png"] = card(128, 268, 12)
+    # containers shaped like the image (menu.cpp PreviewShape): tall is the
+    # full box above, then square and wide
+    out["bg_preview_small_square.png"] = card(128, 128, 12)
+    out["bg_preview_small_wide.png"] = card(128, 100, 12)
+    out["bg_preview_tall.png"] = card(180, 268, 14)
+    out["bg_preview_square.png"] = card(240, 240, 14)
+    out["bg_preview_wide.png"] = card(255, 190, 14)
+    out["cover_card_square.png"] = cover_card(128, 128, False)
+    out["cover_card_square_over.png"] = cover_card(128, 128, True)
+    out["cover_card_wide.png"] = cover_card(128, 98, False)
+    out["cover_card_wide_over.png"] = cover_card(128, 98, True)
     return out
 
 

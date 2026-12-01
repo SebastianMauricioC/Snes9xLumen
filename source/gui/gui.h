@@ -248,6 +248,16 @@ class GuiTrigger
 
 extern GuiTrigger userInput[4];
 
+//! Container shape for an image of w x h: 0 tall, 1 square, 2 wide
+//! (preview boxes and Console cards follow the shape of covers / screenshots)
+enum { SHAPE_TALL, SHAPE_SQUARE, SHAPE_WIDE };
+static inline int ImageShape(int w, int h)
+{
+	float r = (float)h / (float)w;
+	return r > 1.2f ? SHAPE_TALL : (r >= 0.85f ? SHAPE_SQUARE : SHAPE_WIDE);
+}
+
+
 //!Primary GUI class. Most other classes inherit from this class.
 class GuiElement
 {
@@ -1060,7 +1070,7 @@ class GuiFileBrowser : public GuiElement
 		bool listChanged;
 };
 
-#define COVER_PAGESIZE 5
+#define COVER_PAGESIZE 4
 
 //!Horizontal row of game covers for the Console menu layout.
 //!Uses the same browser state as GuiFileBrowser (browser, browserList).
@@ -1084,6 +1094,8 @@ class GuiCoverBrowser : public GuiElement
 	protected:
 		GuiImage * cardImg[COVER_PAGESIZE];
 		GuiImage * cardOverImg[COVER_PAGESIZE];
+		GuiImageData * cardShape[3];       // by ImageShape(): tall (card), square, wide
+		GuiImageData * cardShapeOver[3];
 		GuiImage * coverImg[COVER_PAGESIZE];
 		GuiText * coverTxt[COVER_PAGESIZE];
 		int coverIndex[COVER_PAGESIZE];   // browser index shown by each card

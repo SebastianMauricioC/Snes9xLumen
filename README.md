@@ -9,12 +9,21 @@ A Super Nintendo / Super Famicom emulator for the Wii, forked from
 Snes9x RX feature are unchanged; Lumen changes the menus, adds USB controllers
 and fixes several crashes.
 
+Snes9x Lumen by Sebastián Mauricio Cabrera ([SebastianMauricioC](https://github.com/SebastianMauricioC)).
+
 ## What's new in Snes9x Lumen
 
 - **A new light menu**, with three layouts (Settings > Menu > Menu Layout):
   - **Sidebar**: the game list with a navigation sidebar and a preview.
   - **Console**: a row of cover cards with round buttons, like a console home screen.
   - **Classic**: the original Snes9x RX screen.
+- **Online preview images**: press **Plus** (GameCube: Y) on the game list to
+  download the image the preview shows (Minus switches it): box covers,
+  screenshots or title screens, for the selected game or every game in the
+  folder, from the [libretro thumbnails](https://github.com/libretro-thumbnails/Nintendo_-_Super_Nintendo_Entertainment_System)
+  (the images RetroArch uses). ROMs are matched by name, also GoodTools names
+  and translations; hacks and homebrew usually have none. Over HTTPS, with
+  [BearSSL](https://bearssl.org) built in, so the console's date must be right.
 - **Restyled settings**: section rows with icons, option lists with
   right-aligned values, and calm ambient menu music.
 - **USB controllers out of the box, like Nintendont.** 42 controllers and

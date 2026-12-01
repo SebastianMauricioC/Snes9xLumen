@@ -30,6 +30,7 @@
 #include "filebrowser.h"
 #include "gcunzip.h"
 #include "networkop.h"
+#include "coverdownload.h"
 #include "fileop.h"
 #include "sram.h"
 #include "freeze.h"
@@ -220,11 +221,13 @@ void ChangeLanguage() {
  * Displays a prompt window to user, with information, an error message, or
  * presenting a user with a choice
  ***************************************************************************/
-int
-WindowPrompt(const char *title, const char *msg, const char *btn1Label, const char *btn2Label)
+// bCancels: B / 1 close the prompt and return -1, instead of choosing the
+// second button (WindowPrompt).
+static int
+WindowPromptEx(const char *title, const char *msg, const char *btn1Label, const char *btn2Label, bool bCancels)
 {
 	if(!mainWindow || ExitRequested || ShutdownRequested)
-		return 0;
+		return bCancels ? -1 : 0;
 
 	int choice = -1;
 
@@ -266,8 +269,11 @@ WindowPrompt(const char *title, const char *msg, const char *btn1Label, const ch
 	{
 		btn1.SetAlignment(ALIGN_CENTRE, ALIGN_BOTTOM);
 		btn1.SetPosition(0, -25);
-		btn1.SetTrigger(&trigB);
-		btn1.SetTrigger(&trig1);
+		if(!bCancels)
+		{
+			btn1.SetTrigger(&trigB);
+			btn1.SetTrigger(&trig1);
+		}
 	}
 
 	btn1.SetLabel(&btn1Txt);
@@ -303,9 +309,21 @@ WindowPrompt(const char *title, const char *msg, const char *btn1Label, const ch
 	if(btn2Label)
 	{
 		promptWindow.Append(&btn2);
-		btn2.SetTrigger(&trigB);
-		btn2.SetTrigger(&trig1);
-	}	
+		if(!bCancels)
+		{
+			btn2.SetTrigger(&trigB);
+			btn2.SetTrigger(&trig1);
+		}
+	}
+
+	GuiButton cancelBtn(1, 1);   // invisible: B / 1
+	cancelBtn.SetSelectable(false);
+	if(bCancels)
+	{
+		cancelBtn.SetTrigger(&trigB);
+		cancelBtn.SetTrigger(&trig1);
+		promptWindow.Append(&cancelBtn);
+	}
 
 	promptWindow.SetEffect(EFFECT_SLIDE_TOP | EFFECT_SLIDE_IN, 50);
 	CancelAction();
@@ -328,6 +346,8 @@ WindowPrompt(const char *title, const char *msg, const char *btn1Label, const ch
 			choice = 1;
 		else if(btn2.GetState() == STATE_CLICKED)
 			choice = 0;
+		else if(bCancels && cancelBtn.GetState() == STATE_CLICKED)
+			choice = -2;
 	}
 
 	promptWindow.SetEffect(EFFECT_SLIDE_TOP | EFFECT_SLIDE_OUT, 50);
@@ -336,7 +356,35 @@ WindowPrompt(const char *title, const char *msg, const char *btn1Label, const ch
 	mainWindow->Remove(&promptWindow);
 	mainWindow->SetState(STATE_DEFAULT);
 	ResumeGui();
-	return choice;
+	return choice == -2 ? -1 : choice;
+}
+
+int
+WindowPrompt(const char *title, const char *msg, const char *btn1Label, const char *btn2Label)
+{
+	return WindowPromptEx(title, msg, btn1Label, btn2Label, false);
+}
+
+// Plus on a game list: images of the current preview type (screenshots,
+// covers or artwork) for the selected game or the whole folder.
+// Returns true when an image was saved (the caller reloads its previews).
+static bool CoverDownloadPrompt()
+{
+	if(browser.numEntries <= 0)
+		return false;
+	static const char *types[3] = { "Screenshots", "Covers", "Artwork" };
+	const char *title = types[(GCSettings.PreviewImage >= 0 && GCSettings.PreviewImage <= 2) ? GCSettings.PreviewImage : 1];
+	bool game = !browserList[browser.selIndex].isdir;
+	int choice;
+	if(game)
+	{
+		choice = WindowPromptEx(title, "Download from the internet? (B: cancel)", "This game", "All games", true);
+		if(choice < 0)
+			return false;
+		return DownloadCovers(choice == 0);
+	}
+	choice = WindowPromptEx(title, "Download for the games in this folder? (B: cancel)", "All games", NULL, true);
+	return choice == 1 && DownloadCovers(true);
 }
 
 /****************************************************************************
@@ -848,50 +896,58 @@ static void WindowCredits(void * ptr)
 	creditsBoxImg.SetAlignment(ALIGN_CENTRE, ALIGN_MIDDLE);
 	creditsWindowBox.Append(&creditsBoxImg);
 
-	int numEntries = 26;
+	int numEntries = 29;
 	GuiText * txt[numEntries];
 
 	txt[i] = new GuiText("Credits", 28, (GXColor){0, 0, 0, 255});
 	txt[i]->SetAlignment(ALIGN_CENTRE, ALIGN_TOP); txt[i]->SetPosition(0,y); i++; y+=32;
 
-	txt[i] = new GuiText("Based on Snes9x RX: https://github.com/niuus/Snes9xRX/", 18, (GXColor){0, 0, 0, 255});
-	txt[i]->SetAlignment(ALIGN_CENTRE, ALIGN_TOP); txt[i]->SetPosition(0,y); i++; y+=40;
+	txt[i] = new GuiText("Based on Snes9x RX: https://github.com/niuus/Snes9xRX/", 16, (GXColor){0, 0, 0, 255});
+	txt[i]->SetAlignment(ALIGN_CENTRE, ALIGN_TOP); txt[i]->SetPosition(0,y); i++; y+=26;
 
-	GuiText::SetPresets(18, (GXColor){0, 0, 0, 255}, 0, FTGX_JUSTIFY_LEFT | FTGX_ALIGN_TOP, ALIGN_LEFT, ALIGN_TOP);
+	GuiText::SetPresets(16, (GXColor){0, 0, 0, 255}, 0, FTGX_JUSTIFY_LEFT | FTGX_ALIGN_TOP, ALIGN_LEFT, ALIGN_TOP);
+	// this fork. \xe1 is an accented a: menu texts are Latin-1, like the language files
+	txt[i] = new GuiText("Snes9x Lumen");
+	txt[i]->SetPosition(50,y); i++;
+	txt[i] = new GuiText("Sebasti\xe1n Mauricio Cabrera");
+	txt[i]->SetPosition(330,y); i++; y+=20;
+	txt[i] = new GuiText("GitHub: SebastianMauricioC");
+	txt[i]->SetPosition(330,y); i++; y+=26;
+
 	txt[i] = new GuiText("Coding & artwork");
 	txt[i]->SetPosition(50,y); i++;
 	txt[i] = new GuiText("NiuuS");
-	txt[i]->SetPosition(330,y); i++; y+=24;
+	txt[i]->SetPosition(330,y); i++; y+=20;
 	txt[i] = new GuiText("Additional improvements");
 	txt[i]->SetPosition(50,y); i++;
 	txt[i] = new GuiText("bladeoner, Zopenko");
-	txt[i]->SetPosition(330,y); i++; y+=24;
+	txt[i]->SetPosition(330,y); i++; y+=20;
 	txt[i] = new GuiText("askotx, InfiniteBlueGX, others");
-	txt[i]->SetPosition(330,y); i++; y+=24;
+	txt[i]->SetPosition(330,y); i++; y+=20;
 	txt[i] = new GuiText("Logotype");
 	txt[i]->SetPosition(50,y); i++;
 	txt[i] = new GuiText("NiuuS");
-	txt[i]->SetPosition(330,y); i++; y+=48;
+	txt[i]->SetPosition(330,y); i++; y+=26;
 
 	txt[i] = new GuiText("Snes9x GX Wii");
 	txt[i]->SetPosition(50,y); i++;
 	txt[i] = new GuiText("Tantric (art by the3seashells)");
-	txt[i]->SetPosition(330,y); i++; y+=24;
+	txt[i]->SetPosition(330,y); i++; y+=20;
 	txt[i] = new GuiText("Snes9x GX GameCube");
 	txt[i]->SetPosition(50,y); i++;
 	txt[i] = new GuiText("SoftDev, crunchy2,");
-	txt[i]->SetPosition(330,y); i++; y+=24;
+	txt[i]->SetPosition(330,y); i++; y+=20;
 	txt[i] = new GuiText("eke-eke, others");
-	txt[i]->SetPosition(330,y); i++; y+=24;
+	txt[i]->SetPosition(330,y); i++; y+=20;
 	txt[i] = new GuiText("Snes9x");
 	txt[i]->SetPosition(50,y); i++;
 	txt[i] = new GuiText("Snes9x Team");
-	txt[i]->SetPosition(330,y); i++; y+=24;
+	txt[i]->SetPosition(330,y); i++; y+=20;
 
 	txt[i] = new GuiText("libogc / devkitPPC");
 	txt[i]->SetPosition(50,y); i++;
 	txt[i] = new GuiText("shagkur & wintermute");
-	txt[i]->SetPosition(330,y); i++; y+=24;
+	txt[i]->SetPosition(330,y); i++; y+=20;
 	txt[i] = new GuiText("FreeTypeGX");
 	txt[i]->SetPosition(50,y); i++;
 	txt[i] = new GuiText("Armin Tamzarian");
@@ -1123,7 +1179,7 @@ static int MenuGameSelectionSidebar()
 	titleTxt.SetPosition(180, 36);
 	titleTxt.SetMaxWidth(300);
 
-	GuiText hintTxt("A: Open     Minus: Change preview", 16, colMuted);
+	GuiText hintTxt("A: Open     Minus: Change preview     Plus: Download", 16, colMuted);
 	hintTxt.SetAlignment(ALIGN_LEFT, ALIGN_BOTTOM);
 	hintTxt.SetPosition(180, -44);
 
@@ -1139,10 +1195,23 @@ static int MenuGameSelectionSidebar()
 	trigPlusMinus.SetButtonOnlyTrigger(-1, WPAD_BUTTON_MINUS | WPAD_CLASSIC_BUTTON_MINUS, PAD_TRIGGER_Z, WIIDRC_BUTTON_MINUS);
 
 	GuiImage bgPreview(&previewData);
+	// behind a cover or screenshot: a container shaped like it (tall, square,
+	// wide), without the console picture
+	GuiImageData previewShapeData[3] = { GuiImageData(bg_preview_small_empty_png),
+		GuiImageData(bg_preview_small_square_png), GuiImageData(bg_preview_small_wide_png) };
+	GuiImage previewShape[3] = { GuiImage(&previewShapeData[0]), GuiImage(&previewShapeData[1]), GuiImage(&previewShapeData[2]) };
+	const float previewFit[3][2] = { { 116, 252 }, { 116, 116 }, { 116, 88 } };   // image area in each
+	for(int s = 0; s < 3; s++)
+		previewShape[s].SetAlignment(ALIGN_CENTRE, ALIGN_MIDDLE);
 	GuiButton bgPreviewBtn(bgPreview.GetWidth(), bgPreview.GetHeight());
 	bgPreviewBtn.SetImage(&bgPreview);
 	bgPreviewBtn.SetPosition(496, 90);
 	bgPreviewBtn.SetTrigger(&trigPlusMinus);
+	GuiTrigger trigCovers;   // Plus: download covers
+	trigCovers.SetButtonOnlyTrigger(-1, WPAD_BUTTON_PLUS | WPAD_CLASSIC_BUTTON_PLUS, PAD_BUTTON_Y, WIIDRC_BUTTON_PLUS);
+	GuiButton coversBtn(1, 1);
+	coversBtn.SetTrigger(&trigCovers);
+	coversBtn.SetSelectable(false);
 	int previousPreviewImg = GCSettings.PreviewImage;
 
 	GuiImage preview;
@@ -1163,6 +1232,7 @@ static int MenuGameSelectionSidebar()
 	mainWindow->Append(&countTxt);
 	mainWindow->Append(&gameBrowser);
 	mainWindow->Append(&bgPreviewBtn);
+	mainWindow->Append(&coversBtn);
 	mainWindow->Append(&preview);
 	// last, like the classic button window: its "disabled" shading then covers
 	// the whole screen; the logo goes on top of the sidebar
@@ -1222,12 +1292,15 @@ static int MenuGameSelectionSidebar()
 			int width, height;
 			if(DecodePNGFromFile(imagePath, &width, &height, imgBuffer, 640, 480))
 			{
+				int shape = ImageShape(width, height);
 				preview.SetImage(imgBuffer, width, height);
-				preview.SetScale( MIN(116.0f / width, 252.0f / height) );
+				preview.SetScale( MIN(previewFit[shape][0] / width, previewFit[shape][1] / height) );
+				bgPreviewBtn.SetImage(&previewShape[shape]);
 			}
 			else
 			{
 				preview.SetImage(NULL, 0, 0);
+				bgPreviewBtn.SetImage(&bgPreview);
 			}
 
 			snprintf(count, sizeof(count), "%d / %d", browser.selIndex + 1, browser.numEntries);
@@ -1248,6 +1321,12 @@ static int MenuGameSelectionSidebar()
 			GCSettings.PreviewImage = (GCSettings.PreviewImage + 1) % 3;
 			bgPreviewBtn.ResetState();
 		}
+		else if(coversBtn.GetState() == STATE_CLICKED)
+		{
+			coversBtn.ResetState();
+			if(CoverDownloadPrompt())
+				previousBrowserIndex = -1;   // reload the preview
+		}
 	}
 
 	HaltParseThread();
@@ -1259,6 +1338,7 @@ static int MenuGameSelectionSidebar()
 	mainWindow->Remove(&countTxt);
 	mainWindow->Remove(&gameBrowser);
 	mainWindow->Remove(&bgPreviewBtn);
+	mainWindow->Remove(&coversBtn);
 	mainWindow->Remove(&preview);
 	RestoreDefaultChrome();
 	MEM_DEALLOC(imgBuffer);
@@ -1276,7 +1356,7 @@ struct RoundButton
 		: img(bg), imgOver(bgOver), icon(iconData), label(text, 16, colMuted), btn(bg->GetWidth(), bg->GetHeight())
 	{
 		btn.SetAlignment(ALIGN_CENTRE, ALIGN_BOTTOM);
-		btn.SetPosition(x, -64);
+		btn.SetPosition(x, -48);
 		btn.SetImage(&img);
 		btn.SetImageOver(&imgOver);
 		icon.SetAlignment(ALIGN_CENTRE, ALIGN_MIDDLE);
@@ -1315,21 +1395,21 @@ static int MenuGameSelectionConsole()
 
 	GuiText sectionTxt("Choose Game", 18, colMuted);
 	sectionTxt.SetAlignment(ALIGN_LEFT, ALIGN_TOP);
-	sectionTxt.SetPosition(44, 108);
+	sectionTxt.SetPosition(44, 100);
 	sectionTxt.SetMaxWidth(400);
 
 	GuiText countTxt(NULL, 18, colMuted);
 	countTxt.SetAlignment(ALIGN_RIGHT, ALIGN_TOP);
-	countTxt.SetPosition(-44, 108);
+	countTxt.SetPosition(-44, 100);
 
-	GuiCoverBrowser coverBrowser(608, 170);
+	GuiCoverBrowser coverBrowser(608, 208);
 	coverBrowser.SetAlignment(ALIGN_CENTRE, ALIGN_TOP);
-	coverBrowser.SetPosition(0, 138);
+	coverBrowser.SetPosition(0, 126);
 	ResetBrowser();
 
 	GuiText nameTxt(NULL, 24, colText);
 	nameTxt.SetAlignment(ALIGN_CENTRE, ALIGN_TOP);
-	nameTxt.SetPosition(0, 318);
+	nameTxt.SetPosition(0, 340);
 	nameTxt.SetMaxWidth(560);
 
 	RoundButton gamesBtn(&roundData, &roundOverData, &iconFolder, "Folder up", -100);
@@ -1346,6 +1426,12 @@ static int MenuGameSelectionConsole()
 	GuiWindow buttonWindow(screenwidth, screenheight);
 	for(i=0; i < 3; i++)
 		buttonWindow.Append(&round[i]->btn);
+	GuiTrigger trigCovers;   // Plus: download covers
+	trigCovers.SetButtonOnlyTrigger(-1, WPAD_BUTTON_PLUS | WPAD_CLASSIC_BUTTON_PLUS, PAD_BUTTON_Y, WIIDRC_BUTTON_PLUS);
+	GuiButton coversBtn(1, 1);
+	coversBtn.SetTrigger(&trigCovers);
+	coversBtn.SetSelectable(false);
+	buttonWindow.Append(&coversBtn);
 
 	// decoded covers, reused while they stay on screen
 	u8 *slotBuf[COVER_SLOTS];
@@ -1493,6 +1579,17 @@ static int MenuGameSelectionConsole()
 			}
 		}
 
+		if(coversBtn.GetState() == STATE_CLICKED)
+		{
+			coversBtn.ResetState();
+			if(CoverDownloadPrompt())
+			{
+				for(int s=0; s < COVER_SLOTS; s++)
+					slotIdx[s] = -1;   // decode the new covers
+				coverBrowser.TriggerUpdate();
+			}
+		}
+
 		if(settingsBtn.btn.GetState() == STATE_CLICKED)
 			menu = MENU_SETTINGS;
 		else if(exitBtn.btn.GetState() == STATE_CLICKED)
@@ -1621,10 +1718,23 @@ static int MenuGameSelectionClassic()
 	trigPlusMinus.SetButtonOnlyTrigger(-1, WPAD_BUTTON_MINUS | WPAD_CLASSIC_BUTTON_MINUS, PAD_TRIGGER_Z, WIIDRC_BUTTON_MINUS);
 
 	GuiImage bgPreview(&bgPreviewImg);
+	// behind a cover or screenshot: a container shaped like it (tall, square,
+	// wide), without the console picture
+	GuiImageData previewShapeData[3] = { GuiImageData(bg_preview_tall_png),
+		GuiImageData(bg_preview_square_png), GuiImageData(bg_preview_wide_png) };
+	GuiImage previewShape[3] = { GuiImage(&previewShapeData[0]), GuiImage(&previewShapeData[1]), GuiImage(&previewShapeData[2]) };
+	const float previewFit[3][2] = { { 168, 252 }, { 226, 226 }, { 239, 176 } };   // image area in each
+	for(int s = 0; s < 3; s++)
+		previewShape[s].SetAlignment(ALIGN_CENTRE, ALIGN_MIDDLE);
 	GuiButton bgPreviewBtn(bgPreview.GetWidth(), bgPreview.GetHeight());
 	bgPreviewBtn.SetImage(&bgPreview);
 	bgPreviewBtn.SetPosition(365, 98);
 	bgPreviewBtn.SetTrigger(&trigPlusMinus);
+	GuiTrigger trigCovers;   // Plus: download covers
+	trigCovers.SetButtonOnlyTrigger(-1, WPAD_BUTTON_PLUS | WPAD_CLASSIC_BUTTON_PLUS, PAD_BUTTON_Y, WIIDRC_BUTTON_PLUS);
+	GuiButton coversBtn(1, 1);
+	coversBtn.SetTrigger(&trigCovers);
+	coversBtn.SetSelectable(false);
 	int previousPreviewImg = GCSettings.PreviewImage;
 
 	GuiImage preview;
@@ -1641,6 +1751,7 @@ static int MenuGameSelectionClassic()
 	mainWindow->Append(&gameBrowser);
 	mainWindow->Append(&buttonWindow);
 	mainWindow->Append(&bgPreviewBtn);
+	mainWindow->Append(&coversBtn);
 	mainWindow->Append(&preview);
 	ResumeGui();
 
@@ -1716,12 +1827,15 @@ static int MenuGameSelectionClassic()
 			int width, height;
 			if(DecodePNGFromFile(imagePath, &width, &height, imgBuffer, 640, 480))
 			{
+				int shape = ImageShape(width, height);
 				preview.SetImage(imgBuffer, width, height);
-				preview.SetScale( MIN(225.0f / width, 235.0f / height) );
+				preview.SetScale( MIN(previewFit[shape][0] / width, previewFit[shape][1] / height) );
+				bgPreviewBtn.SetImage(&previewShape[shape]);
 			}
 			else
 			{
 				preview.SetImage(NULL, 0, 0);
+				bgPreviewBtn.SetImage(&bgPreview);
 			}
 		}
 
@@ -1734,6 +1848,12 @@ static int MenuGameSelectionClassic()
 			GCSettings.PreviewImage = (GCSettings.PreviewImage + 1) % 3;
 			bgPreviewBtn.ResetState();
 		}
+		else if(coversBtn.GetState() == STATE_CLICKED)
+		{
+			coversBtn.ResetState();
+			if(CoverDownloadPrompt())
+				previousBrowserIndex = -1;   // reload the preview
+		}
 	}
 
 	HaltParseThread(); // halt parsing
@@ -1743,6 +1863,7 @@ static int MenuGameSelectionClassic()
 	mainWindow->Remove(&buttonWindow);
 	mainWindow->Remove(&gameBrowser);
 	mainWindow->Remove(&bgPreviewBtn);
+	mainWindow->Remove(&coversBtn);
 	mainWindow->Remove(&preview);
 	MEM_DEALLOC(imgBuffer);
 	return menu;

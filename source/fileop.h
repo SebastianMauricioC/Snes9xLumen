@@ -28,6 +28,7 @@ void InitDeviceThread();
 void ResumeDeviceThread();
 void HaltDeviceThread();
 void HaltParseThread();
+void WaitParseThread();
 void MountAllFAT();
 void UnmountAllFAT();
 bool FindDevice(char * filepath, int * device);

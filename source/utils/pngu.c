@@ -592,7 +592,9 @@ u8 * DecodePNGFromFile(const char *filepath, int * width, int * height, u8 *dstP
 	PNGUPROP imgProp;
 	u8 *dst = NULL;
 
-	if(PNGU_GetImageProperties(ctx, &imgProp) == PNGU_OK && imgProp.imgWidth <= maxwidth && imgProp.imgHeight <= maxheight)
+	// larger images are scaled down to maxwidth x maxheight while decoding;
+	// up to 1024x1024 (the whole image is decoded in memory first)
+	if(PNGU_GetImageProperties(ctx, &imgProp) == PNGU_OK && imgProp.imgWidth <= 1024 && imgProp.imgHeight <= 1024)
 		dst = PNGU_DecodeTo4x4RGBA8 (ctx, imgProp.imgWidth, imgProp.imgHeight, width, height, dstPtr, maxwidth, maxheight);
 
 	PNGU_ReleaseImageContext (ctx);
