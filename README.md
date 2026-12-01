@@ -27,6 +27,10 @@ Wii homebrew is WiiBrew (www.wiibrew.org).
 * Mayflash PC044 and MF105 SNES to USB adapter support
 * Wired Xbox 360 Controller support (autodetected when in-game)
 * Speedlink Hornet Gamepad USB
+* Generic USB controllers like in Nintendont: 42 controllers and adapters
+  built in (DualShock 4, DualSense, Wii U GameCube adapter with 4 pads,
+  Mayflash, Logitech, 8BitDo...), up to 4 players, Nintendont's ini files
+  supported. See docs/USB_Controllers.md
 * Experimental DualShock 3 support
 * SNES Superscope, Justifier, Mouse peripherals emulation support
 * Cheat support
@@ -720,6 +724,13 @@ down below, and visit the BS-X Project website.
 
 
 ## USB CONTROLLERS
+
+Controllers supported by Nintendont (DualShock 4, DualSense, Wii U
+GameCube adapter, Mayflash adapters, Logitech, 8BitDo...) work as soon as
+they are plugged in, in the menus and in games, each one as the GameCube
+controller of its player (up to 4). Nintendont's "controllers" folder and
+"controller.ini" are read too. See docs/USB_Controllers.md for the list and
+for adding a controller.
 
 To enable the Speedlink Hornet Gamepad or the Xbox 360 (wired) controller,
 there are two ways available:
