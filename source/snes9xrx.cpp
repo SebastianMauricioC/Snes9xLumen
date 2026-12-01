@@ -53,6 +53,9 @@
 #include "snes9x/memmap.h"
 #include "snes9x/apu/apu.h"
 #include "snes9x/controls.h"
+#ifdef HW_RVL
+#include "utils/hidpad.h"
+#endif
 
 int ScreenshotRequested = 0;
 int ConfigRequested = 0;
@@ -83,6 +86,9 @@ void ExitCleanup()
 	ShutdownAudio();
 	StopGX();
 
+#ifdef HW_RVL
+	HIDPad_Shutdown();	// stops its thread before the SD/USB are unmounted
+#endif
 	HaltDeviceThread();
 	UnmountAllFAT();
 

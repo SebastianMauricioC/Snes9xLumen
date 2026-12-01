@@ -42,6 +42,7 @@
 #include "utils/xbox360.h"
 #include "utils/hornet.h"
 #include "utils/mayflash.h"
+#include "utils/hidpad.h"
 extern "C"{
 #include "utils/sicksaxis.h"
 }
@@ -52,6 +53,10 @@ extern "C"{
 #endif
 
 #define ANALOG_SENSITIVITY 30
+
+#ifdef HW_RVL
+static bool hidHomeHeld[4] = { false, false, false, false }; // PS/Home of USB pads
+#endif
 
 int playerMapping[4] = {0,1,2,3};
 GuiTrigger userInput[4];
@@ -385,6 +390,34 @@ UpdatePads()
 	}
 
 #ifdef HW_RVL
+	/* Generic USB controllers (Nintendont style): each one acts as the
+	 * GameCube controller of its player, in the menu and in games. */
+	static u16 hidPrevButtons[4] = { 0, 0, 0, 0 };
+	HIDPad_ScanPads();
+	for(int i=0; i < 4; i++)
+	{
+		HIDPadGC hid;
+		hidHomeHeld[i] = false;
+		if(!HIDPad_Read(i, &hid))
+		{
+			userInput[i].pad.btns_u |= hidPrevButtons[i];
+			hidPrevButtons[i] = 0;
+			continue;
+		}
+		PADData *pad = &userInput[i].pad;
+		pad->btns_h |= hid.buttons;
+		pad->btns_d |= hid.buttons & ~hidPrevButtons[i];
+		pad->btns_u |= hidPrevButtons[i] & ~hid.buttons;
+		hidPrevButtons[i] = hid.buttons;
+		hidHomeHeld[i] = hid.home;
+		if(abs(hid.stickX) > abs(pad->stickX)) pad->stickX = hid.stickX;
+		if(abs(hid.stickY) > abs(pad->stickY)) pad->stickY = hid.stickY;
+		if(abs(hid.substickX) > abs(pad->substickX)) pad->substickX = hid.substickX;
+		if(abs(hid.substickY) > abs(pad->substickY)) pad->substickY = hid.substickY;
+		if(hid.triggerL > pad->triggerL) pad->triggerL = hid.triggerL;
+		if(hid.triggerR > pad->triggerR) pad->triggerR = hid.triggerR;
+	}
+
 	if(WiiDRC_Inited() && WiiDRC_Connected())
 	{
 		userInput[0].wiidrcdata.btns_d = WiiDRC_ButtonsDown();
@@ -801,6 +834,7 @@ bool MenuRequested()
 				userInput[i].pad.btns_h & PAD_BUTTON_A &&
 				userInput[i].pad.btns_h & PAD_BUTTON_B)
 				#ifdef HW_RVL
+				|| hidHomeHeld[i]
 				|| (userInput[i].wpad->btns_h & WPAD_BUTTON_HOME) ||
 				(userInput[i].wpad->btns_h & WPAD_CLASSIC_BUTTON_HOME) ||
 				(userInput[i].wiidrcdata.btns_h & WIIDRC_BUTTON_HOME)
@@ -837,6 +871,7 @@ bool MenuRequested()
 				userInput[i].pad.btns_h & PAD_BUTTON_A &&
 				userInput[i].pad.btns_h & PAD_BUTTON_B)
 				#ifdef HW_RVL
+				|| hidHomeHeld[i]
 				|| (userInput[i].wpad->btns_h & WPAD_BUTTON_HOME) ||
 				(userInput[i].wpad->btns_h & WPAD_CLASSIC_BUTTON_HOME) ||
 				(userInput[i].wiidrcdata.btns_h & WIIDRC_BUTTON_HOME) ||

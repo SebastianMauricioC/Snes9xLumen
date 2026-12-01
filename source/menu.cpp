@@ -46,6 +46,9 @@
 #include "snes9x/memmap.h"
 #include "snes9x/apu/apu.h"
 #include "snes9x/cheats.h"
+#ifdef HW_RVL
+#include "utils/hidpad.h"
+#endif
 
 extern SCheatData Cheat;
 extern void ToggleCheat(uint32);
@@ -835,7 +838,7 @@ static void WindowCredits(void * ptr)
 	creditsBoxImg.SetAlignment(ALIGN_CENTRE, ALIGN_MIDDLE);
 	creditsWindowBox.Append(&creditsBoxImg);
 
-	int numEntries = 25;
+	int numEntries = 26;
 	GuiText * txt[numEntries];
 
 	txt[i] = new GuiText("Credits", 28, (GXColor){0, 0, 0, 255});
@@ -887,6 +890,7 @@ static void WindowCredits(void * ptr)
 	char wiiDetails[30];
 	char wiiInfo[20];
 	char controllerInfo[100];
+	char hidPadInfo[48] = "";
 
 #ifdef HW_RVL
 	if(!IsWiiU()) {
@@ -899,9 +903,13 @@ static void WindowCredits(void * ptr)
 		sprintf(wiiInfo, "vWii (729 MHz)");
 	}
 	sprintf(wiiDetails, "IOS: %d / %s", IOS_GetVersion(), wiiInfo);
-	sprintf(controllerInfo, GetUSBControllerInfo());
+	snprintf(controllerInfo, sizeof(controllerInfo), "%s", GetUSBControllerInfo());
+	snprintf(hidPadInfo, sizeof(hidPadInfo), "USB controllers: %s", HIDPad_Status());
 #endif
 
+	txt[i] = new GuiText(hidPadInfo, 14, (GXColor){0, 0, 0, 255});
+	txt[i]->SetAlignment(ALIGN_LEFT, ALIGN_BOTTOM);
+	txt[i]->SetPosition(20,-77); i++;
 	txt[i] = new GuiText(controllerInfo, 14, (GXColor){0, 0, 0, 255});
 	txt[i]->SetAlignment(ALIGN_LEFT, ALIGN_BOTTOM);
 	txt[i]->SetPosition(20,-60); i++;
