@@ -32,6 +32,19 @@ static unsigned char iobuf[BR_SSL_BUFSIZE_BIDI];
 static br_ssl_client_context sc;
 static br_x509_minimal_context xc;
 static int lastTlsError = 0;
+static const char *userAgent = "Snes9xLumen";
+static mutex_t httpsLock = LWP_MUTEX_NULL;   // one request at a time: the TLS buffers are shared
+
+void https_init(void)
+{
+	if(httpsLock == LWP_MUTEX_NULL)
+		LWP_MutexInit(&httpsLock, false);
+}
+
+void https_set_user_agent(const char *ua)
+{
+	userAgent = ua;
+}
 static char lastIoError[48] = "";   // the socket call that failed, for reports
 
 const char *https_last_io_error(void)
@@ -242,8 +255,9 @@ static bool grow(u8 **data, u32 *cap, u32 len, u32 need, u32 maxlen, int *err)
 	return true;
 }
 
-int https_get(const char *host, const char *path, u8 **body, u32 *len, u32 maxlen,
-              https_progress progress, void *arg)
+static int https_request_locked(const char *method, const char *host, const char *path,
+              const char *contentType, const char *postData, bool errorBody,
+              u8 **body, u32 *len, u32 maxlen, https_progress progress, void *arg)
 {
 	*body = NULL;
 	*len = 0;
@@ -273,18 +287,27 @@ int https_get(const char *host, const char *path, u8 **body, u32 *len, u32 maxle
 		net_close(fd);
 		return HTTPS_ERR_MEMORY;
 	}
-	snprintf(headers, HEADER_MAX,
-		"GET %s HTTP/1.1\r\n"
+	u32 postLen = postData ? strlen(postData) : 0;
+	int hlen = snprintf(headers, HEADER_MAX,
+		"%s %s HTTP/1.1\r\n"
 		"Host: %s\r\n"
-		"User-Agent: Snes9xLumen\r\n"
-		"Accept: */*\r\n"
-		"Connection: close\r\n\r\n", path, host);
+		"User-Agent: %s\r\n"
+		"Accept: */*\r\n",
+		method, path, host, userAgent);
+	if(postData)
+		hlen += snprintf(headers + hlen, HEADER_MAX - hlen,
+			"Content-Type: %s\r\n"
+			"Content-Length: %u\r\n",
+			contentType ? contentType : "application/x-www-form-urlencoded", (unsigned)postLen);
+	snprintf(headers + hlen, HEADER_MAX - hlen, "Connection: close\r\n\r\n");
 
 	u8 *data = NULL;
 	u32 received = 0;
 	int status;
 
-	if(br_sslio_write_all(&io, headers, strlen(headers)) < 0 || br_sslio_flush(&io) < 0)
+	if(br_sslio_write_all(&io, headers, strlen(headers)) < 0 ||
+	   (postLen && br_sslio_write_all(&io, postData, postLen) < 0) ||
+	   br_sslio_flush(&io) < 0)
 	{
 		ret = HTTPS_ERR_TLS;
 		goto done;
@@ -299,7 +322,7 @@ int https_get(const char *host, const char *path, u8 **body, u32 *len, u32 maxle
 		goto done;
 	}
 	ret = status;
-	if(status != 200)
+	if(status != 200 && !errorBody)
 		goto done;
 
 	{
@@ -394,6 +417,24 @@ done:
 	free(headers);
 	net_close(fd);
 	return ret;
+}
+
+int https_request(const char *method, const char *host, const char *path,
+              const char *contentType, const char *postData, bool errorBody,
+              u8 **body, u32 *len, u32 maxlen, https_progress progress, void *arg)
+{
+	https_init();
+	LWP_MutexLock(httpsLock);
+	int r = https_request_locked(method, host, path, contentType, postData, errorBody,
+		body, len, maxlen, progress, arg);
+	LWP_MutexUnlock(httpsLock);
+	return r;
+}
+
+int https_get(const char *host, const char *path, u8 **body, u32 *len, u32 maxlen,
+              https_progress progress, void *arg)
+{
+	return https_request("GET", host, path, NULL, NULL, false, body, len, maxlen, progress, arg);
 }
 
 #endif

@@ -852,6 +852,8 @@ class GuiKeyboard : public GuiWindow
 	public:
 		GuiKeyboard(char * t, u32 m);
 		~GuiKeyboard();
+		//!Shows the text as asterisks (passwords); reset when the keyboard is destroyed
+		void SetMasked(bool m);
 		void Update(GuiTrigger * t);
 		char kbtextstr[256];
 	protected:
@@ -860,6 +862,8 @@ class GuiKeyboard : public GuiWindow
 		int caps;
 		GuiText * kbText;
 		GuiImage * keyTextboxImg;
+		GuiImageData * kbBgData;   // white card behind the keys
+		GuiImage * kbBgImg;
 		GuiText * keyCapsText;
 		GuiImage * keyCapsImg;
 		GuiImage * keyCapsOverImg;

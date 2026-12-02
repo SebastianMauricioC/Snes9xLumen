@@ -31,6 +31,7 @@
 #include "gcunzip.h"
 #include "networkop.h"
 #include "coverdownload.h"
+#include "retroachievements.h"
 #include "fileop.h"
 #include "sram.h"
 #include "freeze.h"
@@ -710,11 +711,13 @@ void AutoSave()
  * Opens an on-screen keyboard window, with the data entered being stored
  * into the specified variable.
  ***************************************************************************/
-static void OnScreenKeyboard(char * var, u32 maxlen)
+static void OnScreenKeyboard(char * var, u32 maxlen, bool masked = false)
 {
 	int save = -1;
 
 	GuiKeyboard keyboard(var, maxlen);
+	if(masked)
+		keyboard.SetMasked(true);
 
 	GuiSound btnSoundOver(button_over_pcm, button_over_pcm_size, SOUND_PCM);
 	GuiSound btnSoundClick(button_click_pcm, button_click_pcm_size, SOUND_PCM);
@@ -896,7 +899,7 @@ static void WindowCredits(void * ptr)
 	creditsBoxImg.SetAlignment(ALIGN_CENTRE, ALIGN_MIDDLE);
 	creditsWindowBox.Append(&creditsBoxImg);
 
-	int numEntries = 29;
+	int numEntries = 30;
 	GuiText * txt[numEntries];
 
 	txt[i] = new GuiText("Credits", 28, (GXColor){0, 0, 0, 255});
@@ -957,6 +960,7 @@ static void WindowCredits(void * ptr)
 	char wiiInfo[20];
 	char controllerInfo[100];
 	char hidPadInfo[48] = "";
+	char raInfo[96] = "";
 
 #ifdef HW_RVL
 	if(!IsWiiU()) {
@@ -971,11 +975,16 @@ static void WindowCredits(void * ptr)
 	sprintf(wiiDetails, "IOS: %d / %s", IOS_GetVersion(), wiiInfo);
 	snprintf(controllerInfo, sizeof(controllerInfo), "%s", GetUSBControllerInfo());
 	snprintf(hidPadInfo, sizeof(hidPadInfo), "USB controllers: %s", HIDPad_Status());
+	snprintf(raInfo, sizeof(raInfo), "%s", RA_Status());
 #endif
 
 	txt[i] = new GuiText(hidPadInfo, 14, (GXColor){0, 0, 0, 255});
 	txt[i]->SetAlignment(ALIGN_LEFT, ALIGN_BOTTOM);
 	txt[i]->SetPosition(20,-77); i++;
+	txt[i] = new GuiText(raInfo, 14, (GXColor){0, 0, 0, 255});
+	txt[i]->SetAlignment(ALIGN_RIGHT, ALIGN_BOTTOM);
+	txt[i]->SetMaxWidth(320);
+	txt[i]->SetPosition(-20,-77); i++;
 	txt[i] = new GuiText(controllerInfo, 14, (GXColor){0, 0, 0, 255});
 	txt[i]->SetAlignment(ALIGN_LEFT, ALIGN_BOTTOM);
 	txt[i]->SetPosition(20,-60); i++;
@@ -5577,6 +5586,8 @@ static int MenuSettingsNetwork()
 	int i = 0;
 	bool firstRun = true;
 	OptionList options;
+	sprintf(options.name[i++], "RetroAchievements");
+	sprintf(options.name[i++], "RetroAchievements Account");
 	sprintf(options.name[i++], "SMB Share IP");
 	sprintf(options.name[i++], "SMB Share Name");
 	sprintf(options.name[i++], "SMB Share Username");
@@ -5639,18 +5650,44 @@ static int MenuSettingsNetwork()
 		switch (ret)
 		{
 			case 0:
-				OnScreenKeyboard(GCSettings.smbip, 80);
+				GCSettings.RAEnabled ^= 1;
 				break;
 
 			case 1:
-				OnScreenKeyboard(GCSettings.smbshare, 20);
+				if(RA_LoggedIn())
+				{
+					char question[96];
+					snprintf(question, sizeof(question), gettext("Log out %s?"), GCSettings.RAUser);
+					if(WindowPrompt("RetroAchievements", question, "Log out", "Cancel"))
+						RA_Logout();
+				}
+				else
+				{
+					char raUser[32] = "", raPass[64] = "";
+					OnScreenKeyboard(raUser, sizeof(raUser) - 1);
+					if(raUser[0])
+					{
+						OnScreenKeyboard(raPass, sizeof(raPass) - 1, true);
+						if(raPass[0])
+							RA_LoginPassword(raUser, raPass);
+					}
+					memset(raPass, 0, sizeof(raPass));   // the password is not kept
+				}
 				break;
 
 			case 2:
-				OnScreenKeyboard(GCSettings.smbuser, 20);
+				OnScreenKeyboard(GCSettings.smbip, 80);
 				break;
 
 			case 3:
+				OnScreenKeyboard(GCSettings.smbshare, 20);
+				break;
+
+			case 4:
+				OnScreenKeyboard(GCSettings.smbuser, 20);
+				break;
+
+			case 5:
 				OnScreenKeyboard(GCSettings.smbpwd, 20);
 				break;
 		}
@@ -5658,10 +5695,12 @@ static int MenuSettingsNetwork()
 		if(ret >= 0 || firstRun)
 		{
 			firstRun = false;
-			snprintf (options.value[0], 25, "%s", GCSettings.smbip);
-			snprintf (options.value[1], 19, "%s", GCSettings.smbshare);
-			snprintf (options.value[2], 19, "%s", GCSettings.smbuser);
-			snprintf (options.value[3], 19, "%s", GCSettings.smbpwd);
+			snprintf (options.value[0], 19, "%s", GCSettings.RAEnabled ? "On" : "Off");
+			snprintf (options.value[1], 31, "%s", RA_LoggedIn() ? GCSettings.RAUser : "Not logged in");
+			snprintf (options.value[2], 25, "%s", GCSettings.smbip);
+			snprintf (options.value[3], 19, "%s", GCSettings.smbshare);
+			snprintf (options.value[4], 19, "%s", GCSettings.smbuser);
+			snprintf (options.value[5], 19, "%s", GCSettings.smbpwd);
 			optionBrowser.TriggerUpdate();
 		}
 

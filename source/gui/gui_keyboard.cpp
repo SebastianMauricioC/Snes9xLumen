@@ -11,6 +11,7 @@
 #include "gui.h"
 
 static char tmptxt[MAX_KEYBOARD_DISPLAY];
+static bool masked = false;   // passwords: the text is shown as asterisks
 
 static char * GetDisplayText(char * t)
 {
@@ -18,7 +19,19 @@ static char * GetDisplayText(char * t)
 		return NULL;
 
 	snprintf(tmptxt, MAX_KEYBOARD_DISPLAY, "%s", t);
+	if(masked)
+	{
+		size_t n = strlen(tmptxt);
+		for(size_t i = 0; i < n; i++)
+			tmptxt[i] = '*';
+	}
 	return &tmptxt[0];
+}
+
+void GuiKeyboard::SetMasked(bool m)
+{
+	masked = m;
+	kbText->SetText(GetDisplayText(kbtextstr));
 }
 
 /**
@@ -94,6 +107,13 @@ GuiKeyboard::GuiKeyboard(char * t, u32 max)
 	}
 	};
 	memcpy(keys, thekeys, sizeof(thekeys));
+
+	// a card behind everything: the screen below must not show through the keys
+	kbBgData = new GuiImageData(credits_box_png);
+	kbBgImg = new GuiImage(kbBgData);
+	kbBgImg->SetAlignment(ALIGN_CENTRE, ALIGN_MIDDLE);
+	kbBgImg->SetPosition(0, 6);
+	this->Append(kbBgImg);
 
 	keyTextbox = new GuiImageData(keyboard_textbox_png);
 	keyTextboxImg = new GuiImage(keyTextbox);
@@ -215,6 +235,9 @@ GuiKeyboard::GuiKeyboard(char * t, u32 max)
  */
 GuiKeyboard::~GuiKeyboard()
 {
+	masked = false;
+	delete kbBgImg;
+	delete kbBgData;
 	delete kbText;
 	delete keyTextbox;
 	delete keyTextboxImg;
@@ -277,7 +300,7 @@ void GuiKeyboard::Update(GuiTrigger * t)
 		if(strlen(kbtextstr) < kbtextmaxlen)
 		{
 			kbtextstr[strlen(kbtextstr)] = ' ';
-			kbText->SetText(kbtextstr);
+			kbText->SetText(GetDisplayText(kbtextstr));
 		}
 		keySpace->SetState(STATE_SELECTED, t->chan);
 	}

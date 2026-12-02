@@ -35,6 +35,16 @@ typedef int (*https_progress)(u32 received, u32 total, void *arg);
  * The network must already be initialized. */
 int https_get(const char *host, const char *path, u8 **body, u32 *len, u32 maxlen,
               https_progress progress, void *arg);
+/* GET or POST (postData NULL: no body). With errorBody, the body is also
+ * returned for non-200 statuses (an API answering errors as JSON). One request
+ * at a time: calls from several threads wait for each other. */
+int https_request(const char *method, const char *host, const char *path,
+              const char *contentType, const char *postData, bool errorBody,
+              u8 **body, u32 *len, u32 maxlen, https_progress progress, void *arg);
+/* Creates the lock; called once at startup (also done on the first request). */
+void https_init(void);
+/* The User-Agent header (default "Snes9xLumen"); the string must stay valid. */
+void https_set_user_agent(const char *ua);
 void https_free(u8 *body);
 
 /* The last BearSSL error code (for diagnostics), 0 if none. */

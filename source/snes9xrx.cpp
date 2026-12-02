@@ -55,6 +55,7 @@
 #include "snes9x/controls.h"
 #ifdef HW_RVL
 #include "utils/hidpad.h"
+#include "retroachievements.h"
 #endif
 
 int ScreenshotRequested = 0;
@@ -586,10 +587,12 @@ int main(int argc, char *argv[])
 			S9xMainLoop();
 			ReportButtons();
 			ClearButtonsReported ();
+			RA_Frame();   // RetroAchievements (nothing when it is off)
 
 			if(ResetRequested)
 			{
 				S9xSoftReset(); // reset game
+				RA_Reset();
 				ResetRequested = 0;
 			}
 			if (ConfigRequested)

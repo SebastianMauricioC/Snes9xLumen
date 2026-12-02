@@ -37,6 +37,9 @@ Covers downloaded by the app itself (Plus on the game list). Screens captured in
   (the images RetroArch uses). ROMs are matched by name, also GoodTools names
   and translations; hacks and homebrew usually have none. Over HTTPS, with
   [BearSSL](https://bearssl.org) built in, so the console's date must be right.
+- **RetroAchievements** (softcore): turn it on and log in under Settings >
+  Network; the game is recognised when you load it, and unlocks show as pop-ups
+  over the game. See [docs/RetroAchievements.md](docs/RetroAchievements.md).
 - **Restyled settings**: section rows with icons, option lists with
   right-aligned values, and calm ambient menu music.
 - **USB controllers out of the box, like Nintendont.** 42 controllers and

@@ -24,6 +24,7 @@
 
 #define APPNAME 			"Snes9x Lumen"
 #define APPVERSION 			"5.6.0"
+#define LUMEN_VERSION 		"1.1.0"   // the Snes9x Lumen release (meta.xml); APPVERSION is the settings version
 enum { MENU_LAYOUT_SIDEBAR = 0, MENU_LAYOUT_CONSOLE, MENU_LAYOUT_CLASSIC, MENU_LAYOUT_COUNT };
 
 #define APPFOLDER 			"Snes9xRX"
@@ -137,6 +138,10 @@ struct SGCSettings{
 	char	smbuser[20];
 	char	smbpwd[20];
 	char	smbshare[20];
+
+	int		RAEnabled;		// RetroAchievements (softcore)
+	char	RAUser[32];
+	char	RAToken[48];	// from the password login; the password is not kept
 
 	float	zoomHor; // Horizontal zoom amount
 	float	zoomVert; // Vertical zoom amount

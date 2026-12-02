@@ -143,6 +143,9 @@ preparePrefsData ()
 	createXMLSetting("smbshare", "Share Name", GCSettings.smbshare);
 	createXMLSetting("smbuser", "Share Username", GCSettings.smbuser);
 	createXMLSetting("smbpwd", "Share Password", GCSettings.smbpwd);
+	createXMLSetting("RAEnabled", "RetroAchievements", toStr(GCSettings.RAEnabled));
+	createXMLSetting("RAUser", "RetroAchievements User", GCSettings.RAUser);
+	createXMLSetting("RAToken", "RetroAchievements Token", GCSettings.RAToken);
 
 	createXMLSection("Video", "Video Settings");
 
@@ -348,6 +351,9 @@ decodePrefsData ()
 			loadXMLSetting(GCSettings.smbshare, "smbshare", sizeof(GCSettings.smbshare));
 			loadXMLSetting(GCSettings.smbuser, "smbuser", sizeof(GCSettings.smbuser));
 			loadXMLSetting(GCSettings.smbpwd, "smbpwd", sizeof(GCSettings.smbpwd));
+			loadXMLSetting(&GCSettings.RAEnabled, "RAEnabled");
+			loadXMLSetting(GCSettings.RAUser, "RAUser", sizeof(GCSettings.RAUser));
+			loadXMLSetting(GCSettings.RAToken, "RAToken", sizeof(GCSettings.RAToken));
 
 			// Video Settings
 
@@ -496,6 +502,9 @@ DefaultSettings ()
 	GCSettings.PreviewImage = 0;
 	GCSettings.HideSRAMSaving = 0;
 	GCSettings.MenuLayout = MENU_LAYOUT_CONSOLE;
+	GCSettings.RAEnabled = 0;
+	GCSettings.RAUser[0] = 0;
+	GCSettings.RAToken[0] = 0;
 
 #ifdef HW_RVL
 	GCSettings.language = CONF_GetLanguage();

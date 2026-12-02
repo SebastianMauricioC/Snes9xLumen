@@ -36,6 +36,7 @@
 #include "gcunzip.h"
 #include "freeze.h"
 #include "sram.h"
+#include "retroachievements.h"
 
 #include "snes9x/snes9x.h"
 #include "snes9x/memmap.h"
@@ -492,6 +493,7 @@ int WiiFileLoader()
 		return 0;
 
 	SNESROMSize = Memory.HeaderRemove(size, Memory.HeaderCount, Memory.ROM);
+	RA_HashROM(Memory.ROM, SNESROMSize);   // the game's identity for RetroAchievements
 	bsxBiosLoadFailed = false;
 
 	if(isBSX())
@@ -546,6 +548,8 @@ int BrowserLoadFile()
 			LoadSRAMAuto(SILENT);
 		else if (GCSettings.AutoLoad == 2)
 			LoadSnapshotAuto(SILENT);
+
+		RA_LoadGame();   // achievements of this game (asynchronous), if enabled
 
 		ResetBrowser();
 		loaded = 1;

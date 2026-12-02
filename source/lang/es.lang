@@ -1191,3 +1191,84 @@ msgstr "Descargadas: %d. No encontradas: %d."
 
 msgid "Layout"
 msgstr "Diseño"
+
+msgid "Achievement unlocked"
+msgstr "Logro desbloqueado"
+
+msgid "point"
+msgstr "punto"
+
+msgid "points"
+msgstr "puntos"
+
+msgid "Game completed!"
+msgstr "¡Juego completado!"
+
+msgid "You unlocked every achievement."
+msgstr "Desbloqueaste todos los logros."
+
+msgid "Server error"
+msgstr "Error del servidor"
+
+msgid "Connection lost"
+msgstr "Conexión perdida"
+
+msgid "Unlocks will be sent when it is back."
+msgstr "Los logros se enviarán cuando vuelva."
+
+msgid "Connection restored"
+msgstr "Conexión restablecida"
+
+msgid "Pending unlocks were sent."
+msgstr "Se enviaron los logros pendientes."
+
+msgid "Login failed"
+msgstr "Falló el inicio de sesión"
+
+msgid "Login failed."
+msgstr "Falló el inicio de sesión."
+
+msgid "Game not loaded"
+msgstr "Juego no cargado"
+
+msgid "%u of %u achievements, %u points"
+msgstr "%u de %u logros, %u puntos"
+
+msgid "No achievements for this game."
+msgstr "Este juego no tiene logros."
+
+msgid "A patched ROM is not the original game."
+msgstr "Una ROM parcheada no es el juego original."
+
+msgid "Not logged in"
+msgstr "Sin sesión iniciada"
+
+msgid "Log in from Settings > Network."
+msgstr "Inicia sesión en Configuración > Red."
+
+msgid "No network"
+msgstr "Sin red"
+
+msgid "Achievements are off for this session."
+msgstr "Los logros están desactivados en esta sesión."
+
+msgid "Logged in as %s."
+msgstr "Sesión iniciada como %s."
+
+msgid "not logged in"
+msgstr "sin sesión"
+
+msgid "Logging in..."
+msgstr "Iniciando sesión..."
+
+msgid "The login timed out."
+msgstr "Se agotó el tiempo del inicio de sesión."
+
+msgid "Log out %s?"
+msgstr "¿Cerrar la sesión de %s?"
+
+msgid "Log out"
+msgstr "Cerrar sesión"
+
+msgid "RetroAchievements Account"
+msgstr "Cuenta de RetroAchievements"

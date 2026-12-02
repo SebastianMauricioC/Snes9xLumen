@@ -11,6 +11,7 @@ A Snes9x RX fork (Snes9x RX by NiuuS, Snes9x GX by Tantric) with:
 - USB controllers out of the box, like Nintendont (DualShock 4, DualSense,
   Wii U GameCube adapter and more), with a menu button.
 - Online covers, screenshots and title screens: press Plus on the game list.
+- RetroAchievements (softcore): Settings > Network.
 - Stability fixes for the official libogc toolchain.
 
 Featuring:

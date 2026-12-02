@@ -28,6 +28,7 @@
 #include "audio.h"
 #include "gui/gui.h"
 #include "input.h"
+#include "retroachievements.h"
 
 #include "snes9x/snes9x.h"
 #include "snes9x/memmap.h"
@@ -742,6 +743,54 @@ MakeTexture (const void *src, void *dst, s32 width, s32 height)
 	);
 }
 
+#ifdef HW_RVL
+/****************************************************************************
+ * Overlay (RetroAchievements pop-ups)
+ *
+ * Drawn after the game's picture: 2D in screen pixels (top-left origin),
+ * then the emulator's own GX state (projection, vertex format, texture) is
+ * put back, because update_video only sets it up when the video changes.
+ ***************************************************************************/
+static void DrawOverlay()
+{
+	Mtx44 p;
+	Mtx mv;
+	int w = vmode->fbWidth;
+	int h = vmode->efbHeight;
+
+	GX_ClearVtxDesc();
+	GX_InvVtxCache();
+	GX_SetVtxDesc(GX_VA_TEX0, GX_NONE);
+	GX_SetVtxDesc(GX_VA_POS, GX_DIRECT);
+	GX_SetVtxDesc(GX_VA_CLR0, GX_DIRECT);
+	GX_SetVtxAttrFmt(GX_VTXFMT0, GX_VA_POS, GX_POS_XYZ, GX_F32, 0);
+	GX_SetVtxAttrFmt(GX_VTXFMT0, GX_VA_CLR0, GX_CLR_RGBA, GX_RGBA8, 0);
+	GX_SetVtxAttrFmt(GX_VTXFMT0, GX_VA_TEX0, GX_TEX_ST, GX_F32, 0);
+	GX_SetZMode(GX_FALSE, GX_LEQUAL, GX_TRUE);
+	GX_SetNumChans(1);
+	GX_SetNumTexGens(1);
+	GX_SetTevOp(GX_TEVSTAGE0, GX_PASSCLR);
+	GX_SetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD0, GX_TEXMAP0, GX_COLOR0A0);
+	GX_SetTexCoordGen(GX_TEXCOORD0, GX_TG_MTX2x4, GX_TG_TEX0, GX_IDENTITY);
+	guMtxIdentity(mv);
+	guMtxTransApply(mv, mv, 0.0F, 0.0F, -50.0F);
+	GX_LoadPosMtxImm(mv, GX_PNMTX0);
+	guOrtho(p, 0, h - 1, 0, w - 1, 0, 300);
+	GX_LoadProjectionMtx(p, GX_ORTHOGRAPHIC);
+	GX_SetBlendMode(GX_BM_BLEND, GX_BL_SRCALPHA, GX_BL_INVSRCALPHA, GX_LO_CLEAR);
+
+	RA_DrawToast(w, h);
+
+	// back to the emulator's state
+	GX_SetBlendMode(GX_BM_NONE, GX_BL_SRCALPHA, GX_BL_INVSRCALPHA, GX_LO_CLEAR);
+	GX_SetZMode(GX_TRUE, GX_LEQUAL, GX_TRUE);
+	guOrtho(p, h / 2, -(h / 2), -(w / 2), w / 2, 100, 1000);
+	GX_LoadProjectionMtx(p, GX_ORTHOGRAPHIC);
+	draw_init();
+	GX_LoadTexObj(&texobj, GX_TEXMAP0);
+}
+#endif
+
 /****************************************************************************
  * Update Video
  ***************************************************************************/
@@ -852,6 +901,11 @@ update_video (int width, int height)
 	GX_InvalidateTexAll ();
 
 	draw_square (view);		// draw the quad
+
+#ifdef HW_RVL
+	if (RA_ToastActive())
+		DrawOverlay();
+#endif
 
 	GX_DrawDone ();
 
