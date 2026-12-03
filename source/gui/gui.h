@@ -1130,6 +1130,7 @@ class GuiCoverBrowser : public GuiElement
 		int numEntries;
 		bool listChanged;
 		void Shift(int delta);
+		void RotateSlots(int d);
 };
 
 #endif

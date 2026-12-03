@@ -29,6 +29,31 @@ publicly; if it leaks, change your password on retroachievements.org.
 The Credits screen shows a status line: off, not logged in, or the user and
 the game that is loaded.
 
+## Checking achievements from the game list
+
+Pressing **A** on a game opens its details screen before the game starts
+(turn it off with Settings > Menu > Game Details: **A** then loads the game
+directly). It shows the cover, screenshot and artwork side by side, and the
+developer, publisher, year, genre and players, plus the file's own data: the
+title and type stored in the ROM header, its size, save RAM and region.
+
+- **Info** downloads the game database once (libretro-database) and keeps it
+  on the card. It is also fetched along with any image download.
+- **Get images** downloads the cover, screenshot and artwork of that game.
+- **Achievements** shows the game's list, unlocked ones first: badge, title,
+  description, points, and a summary such as "9 of 23 unlocked, 120 of 345
+  points". Use the D-pad up/down (or the Previous/Next buttons) to change page.
+  This works without starting the game, needs RetroAchievements turned on, a
+  logged-in account and a network connection, and never touches a game that is
+  already running. Opening the list registers a play session for that game on
+  the site, as starting it would. If the server does not answer within about
+  35 seconds the screen says so.
+- **Play** starts the game; **Close** (or B) goes back to the list.
+
+Badges are downloaded in the background (the page on screen first, then the
+rest of the list) and kept in `Snes9xRX/badges/` on the card, a few KB each,
+so each one is only downloaded once.
+
 ## Which games work
 
 A game is identified by the hash RetroAchievements computes of the ROM file

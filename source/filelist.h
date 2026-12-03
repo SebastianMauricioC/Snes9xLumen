@@ -77,6 +77,17 @@ extern const u32	bg_top_png_size;
 extern const u8		bg_bottom_png[];
 extern const u32	bg_bottom_png_size;
 
+extern const u8		net_off_png[];
+extern const u32	net_off_png_size;
+extern const u8		net_1_png[];
+extern const u32	net_1_png_size;
+extern const u8		net_2_png[];
+extern const u32	net_2_png_size;
+extern const u8		net_3_png[];
+extern const u32	net_3_png_size;
+extern const u8		net_4_png[];
+extern const u32	net_4_png_size;
+
 extern const u8		icon_settings_png[];
 extern const u32	icon_settings_png_size;
 

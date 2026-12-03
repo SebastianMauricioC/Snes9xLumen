@@ -144,6 +144,7 @@ preparePrefsData ()
 	createXMLSetting("smbuser", "Share Username", GCSettings.smbuser);
 	createXMLSetting("smbpwd", "Share Password", GCSettings.smbpwd);
 	createXMLSetting("RAEnabled", "RetroAchievements", toStr(GCSettings.RAEnabled));
+	createXMLSetting("NetAuto", "Connect network at start", toStr(GCSettings.NetAuto));
 	createXMLSetting("RAUser", "RetroAchievements User", GCSettings.RAUser);
 	createXMLSetting("RAToken", "RetroAchievements Token", GCSettings.RAToken);
 
@@ -187,6 +188,7 @@ preparePrefsData ()
 	createXMLSetting("PreviewImage", "Preview Image", toStr(GCSettings.PreviewImage));
 	createXMLSetting("HideSRAMSaving", "Hide New SRAM button", toStr(GCSettings.HideSRAMSaving));
 	createXMLSetting("MenuLayout", "Menu Layout", toStr(GCSettings.MenuLayout));
+	createXMLSetting("GameDetails", "Game details before loading", toStr(GCSettings.GameDetails));
 	createXMLSetting("DisplayVM", "Display Virtual Memory", toStr(GCSettings.DisplayVM));
 
 	createXMLSection("Controller", "Controller Settings");
@@ -352,6 +354,7 @@ decodePrefsData ()
 			loadXMLSetting(GCSettings.smbuser, "smbuser", sizeof(GCSettings.smbuser));
 			loadXMLSetting(GCSettings.smbpwd, "smbpwd", sizeof(GCSettings.smbpwd));
 			loadXMLSetting(&GCSettings.RAEnabled, "RAEnabled");
+			loadXMLSetting(&GCSettings.NetAuto, "NetAuto");
 			loadXMLSetting(GCSettings.RAUser, "RAUser", sizeof(GCSettings.RAUser));
 			loadXMLSetting(GCSettings.RAToken, "RAToken", sizeof(GCSettings.RAToken));
 
@@ -393,6 +396,7 @@ decodePrefsData ()
 			loadXMLSetting(&GCSettings.PreviewImage, "PreviewImage");
 			loadXMLSetting(&GCSettings.HideSRAMSaving, "HideSRAMSaving");
 			loadXMLSetting(&GCSettings.MenuLayout, "MenuLayout");
+			loadXMLSetting(&GCSettings.GameDetails, "GameDetails");
 			loadXMLSetting(&GCSettings.DisplayVM, "DisplayVM");
 
 			// Controller Settings
@@ -502,7 +506,9 @@ DefaultSettings ()
 	GCSettings.PreviewImage = 0;
 	GCSettings.HideSRAMSaving = 0;
 	GCSettings.MenuLayout = MENU_LAYOUT_CONSOLE;
+	GCSettings.GameDetails = 1;
 	GCSettings.RAEnabled = 0;
+	GCSettings.NetAuto = 1;
 	GCSettings.RAUser[0] = 0;
 	GCSettings.RAToken[0] = 0;
 

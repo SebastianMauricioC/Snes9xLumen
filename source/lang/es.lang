@@ -1272,3 +1272,151 @@ msgstr "Cerrar sesión"
 
 msgid "RetroAchievements Account"
 msgstr "Cuenta de RetroAchievements"
+
+msgid "Connect at start"
+msgstr "Conectar al iniciar"
+
+msgid "Game details"
+msgstr "Detalles del juego"
+
+msgid "The file could not be read."
+msgstr "No se pudo leer el archivo."
+
+msgid "%s, %u.%u MB, save RAM %u KB"
+msgstr "%s, %u.%u MB, guardado %u KB"
+
+msgid "%s, %u.%u MB, no save RAM"
+msgstr "%s, %u.%u MB, sin guardado"
+
+msgid "Region: %s, version 1.%u"
+msgstr "Región: %s, versión 1.%u"
+
+msgid "%u.%u MB, no standard SNES header found"
+msgstr "%u.%u MB, sin cabecera SNES estándar"
+
+msgid "RetroAchievements is off (Settings > Network)."
+msgstr "RetroAchievements está desactivado (Ajustes > Red)."
+
+msgid "Achievements: press the button below to check them."
+msgstr "Logros: pulsa el botón de abajo para verlos."
+
+msgid "Achievements"
+msgstr "Logros"
+
+msgid "Play"
+msgstr "Jugar"
+
+msgid "Previous"
+msgstr "Anterior"
+
+msgid "Next"
+msgstr "Siguiente"
+
+msgid "%u of %u unlocked, %u of %u points"
+msgstr "%u de %u desbloqueados, %u de %u puntos"
+
+msgid "Page %d / %d"
+msgstr "Página %d / %d"
+
+msgid "Loading achievements..."
+msgstr "Cargando logros..."
+
+msgid "This file could not be identified."
+msgstr "No se pudo identificar este archivo."
+
+msgid "A: Open  1: Details  Minus: Preview  Plus: Covers"
+msgstr "A: Abrir  1: Detalles  Menos: Vista previa  Más: Portadas"
+
+msgid "Get cover"
+msgstr "Portada"
+
+msgid "Get info"
+msgstr "Info"
+
+msgid "No cover"
+msgstr "Sin portada"
+
+msgid "Developer"
+msgstr "Desarrollador"
+
+msgid "Publisher"
+msgstr "Distribuidor"
+
+msgid "Released"
+msgstr "Lanzamiento"
+
+msgid "Genre"
+msgstr "Género"
+
+msgid "Players"
+msgstr "Jugadores"
+
+msgid "ROM"
+msgstr "ROM"
+
+msgid "Unlocked"
+msgstr "Desbloqueado"
+
+msgid "Locked"
+msgstr "Bloqueado"
+
+msgid "%u pts"
+msgstr "%u pts"
+
+msgid "%s, version 1.%u"
+msgstr "%s, versión 1.%u"
+
+msgid "No standard SNES header found"
+msgstr "Sin cabecera SNES estándar"
+
+msgid "Press Achievements to check them."
+msgstr "Pulsa Logros para consultarlos."
+
+msgid "Checking achievements..."
+msgstr "Consultando logros..."
+
+msgid "This game is not in the database."
+msgstr "Este juego no está en la base de datos."
+
+msgid "The server took too long to answer. Try again later."
+msgstr "El servidor tardó demasiado en responder. Inténtalo más tarde."
+
+msgid "Downloading game information..."
+msgstr "Descargando información del juego..."
+
+msgid "Downloading game information (%d/%d)..."
+msgstr "Descargando información del juego (%d/%d)..."
+
+msgid "Unable to download the game information."
+msgstr "No se pudo descargar la información del juego."
+
+msgid "Unable to save the game information."
+msgstr "No se pudo guardar la información del juego."
+
+msgid "Region"
+msgstr "Región"
+
+msgid "Update info"
+msgstr "Actualizar"
+
+msgid "Game Details"
+msgstr "Detalles del juego"
+
+
+msgid "Get images"
+msgstr "Imágenes"
+
+msgid "Cover"
+msgstr "Portada"
+
+msgid "Save RAM"
+msgstr "Guardado"
+
+msgid "No image"
+msgstr "Sin imagen"
+
+msgid "Off (Settings > Network)"
+msgstr "Desactivado (Ajustes > Red)"
+
+msgid "Images"
+msgstr "Imágenes"

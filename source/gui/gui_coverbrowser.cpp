@@ -256,6 +256,47 @@ void GuiCoverBrowser::Draw()
 	this->UpdateEffects();
 }
 
+// The row scrolled by d entries: the cards that stay on screen slide to their
+// new place with their cover, name and shape, so only the cards entering the
+// row start from the placeholder (instead of all of them).
+void GuiCoverBrowser::RotateSlots(int d)
+{
+	const int N = COVER_PAGESIZE;
+	GuiButton * bl[N];
+	GuiImage * ci[N], * co[N], * cv[N];
+	GuiText * ct[N];
+	int idx[N];
+
+	for(int i=0; i < N; i++)
+	{
+		int src = ((i + d) % N + N) % N;
+		bl[i] = coverList[src];
+		ci[i] = cardImg[src];
+		co[i] = cardOverImg[src];
+		cv[i] = coverImg[src];
+		ct[i] = coverTxt[src];
+		idx[i] = coverIndex[src];
+	}
+
+	int rowWidth = N * CARD_W + (N - 1) * CARD_GAP;
+	int x0 = (width - rowWidth) / 2;
+
+	for(int i=0; i < N; i++)
+	{
+		coverList[i] = bl[i];
+		cardImg[i] = ci[i];
+		cardOverImg[i] = co[i];
+		coverImg[i] = cv[i];
+		coverTxt[i] = ct[i];
+		coverIndex[i] = idx[i];
+		coverList[i]->SetPosition(x0 + i * (CARD_W + CARD_GAP), 0);
+	}
+
+	// the cards that came round to the other end are the entering ones
+	for(int k = 0; k < (d < 0 ? -d : d); k++)
+		coverIndex[d > 0 ? N - 1 - k : k] = -1;
+}
+
 // Move the selection by delta entries, scrolling the row when needed.
 void GuiCoverBrowser::Shift(int delta)
 {
@@ -275,8 +316,11 @@ void GuiCoverBrowser::Shift(int delta)
 
 	if(page != browser.pageIndex)
 	{
+		int d = page - browser.pageIndex;
 		browser.pageIndex = page;
 		listChanged = true;
+		if(d > -COVER_PAGESIZE && d < COVER_PAGESIZE)
+			RotateSlots(d);
 	}
 
 	if(sel - page != selectedItem)

@@ -28,6 +28,11 @@ static FT_Library ftLibrary;	/**< FreeType FT_Library instance. */
 static FT_Face ftFace;			/**< FreeType reusable FT_Face typographic object. */
 static FT_GlyphSlot ftSlot;		/**< FreeType reusable FT_GlyphSlot glyph container object. */
 
+// Fonts tried, in order, for characters the main font does not have (CJK file names).
+#define NUM_FALLBACK 2
+static FT_Face ftFallback[NUM_FALLBACK];
+static char fallbackPath[NUM_FALLBACK][512];   // read from the file as needed: no memory kept
+
 FreeTypeGX *fontSystem[MAX_FONT_SIZE+1];
 
 void InitFreeType(uint8_t* fontBuffer, FT_Long bufferSize)
@@ -35,6 +40,12 @@ void InitFreeType(uint8_t* fontBuffer, FT_Long bufferSize)
 	FT_Init_FreeType(&ftLibrary);
 	FT_New_Memory_Face(ftLibrary, (FT_Byte *)fontBuffer, bufferSize, 0, &ftFace);
 	ftSlot = ftFace->glyph;
+	for(int k = 0; k < NUM_FALLBACK; k++)
+	{
+		ftFallback[k] = NULL;
+		if(fallbackPath[k][0])
+			FT_New_Face(ftLibrary, fallbackPath[k], 0, &ftFallback[k]);
+	}
 
 	for(int i=0; i<50; i++)
 		fontSystem[i] = NULL;
@@ -44,6 +55,8 @@ void DeinitFreeType()
 {
 	ClearFontData();
 	FT_Done_FreeType(ftLibrary);
+	for(int k = 0; k < NUM_FALLBACK; k++)
+		ftFallback[k] = NULL;   // freed with the library
 	ftLibrary = NULL;
 }
 
@@ -78,16 +91,43 @@ wchar_t* charToWideChar(const char* strChar)
 	if(!strWChar)
 		return NULL;
 
-	int bt = mbstowcs(strWChar, strChar, strlen(strChar));
-	if (bt > 0)
+	// UTF-8 decoder (the C library's mbstowcs does not read UTF-8 here, so
+	// Japanese, Korean and accented file names came out blank). A byte that is
+	// not valid UTF-8 is taken as a Latin-1 character.
+	const unsigned char *s = (const unsigned char *)strChar;
+	wchar_t *d = strWChar;
+	while(*s)
 	{
-		strWChar[bt] = (wchar_t)'\0';
-		return strWChar;
+		unsigned int c = *s;
+		int extra = 0;
+		unsigned int minv = 0;
+		if(c < 0x80) { extra = 0; }
+		else if((c & 0xE0) == 0xC0) { extra = 1; c &= 0x1F; minv = 0x80; }
+		else if((c & 0xF0) == 0xE0) { extra = 2; c &= 0x0F; minv = 0x800; }
+		else if((c & 0xF8) == 0xF0) { extra = 3; c &= 0x07; minv = 0x10000; }
+		else extra = -1;
+
+		int k = 0;
+		if(extra > 0)
+		{
+			for(; k < extra; k++)
+			{
+				if((s[1 + k] & 0xC0) != 0x80)
+					break;
+				c = (c << 6) | (s[1 + k] & 0x3F);
+			}
+			if(k < extra || c < minv || c > 0x10FFFF)
+				extra = -1;   // malformed
+		}
+		if(extra < 0)
+		{
+			*d++ = (wchar_t)*s++;   // Latin-1
+			continue;
+		}
+		*d++ = (wchar_t)c;
+		s += 1 + extra;
 	}
-
-	wchar_t *tempDest = strWChar;
-	while((*tempDest++ = *strChar++));
-
+	*d = 0;
 	return strWChar;
 }
 
@@ -235,12 +275,26 @@ ftgxCharData *FreeTypeGX::cacheGlyphData(wchar_t charCode)
 	FT_UInt gIndex;
 	uint16_t textureWidth = 0, textureHeight = 0;
 
+	FT_Face face = ftFace;
+	bool fallback = false;
+
 	gIndex = FT_Get_Char_Index(ftFace, (FT_ULong) charCode);
-	if (gIndex != 0 && FT_Load_Glyph(ftFace, gIndex, FT_LOAD_DEFAULT | FT_LOAD_RENDER) == 0)
+	for(int k = 0; gIndex == 0 && k < NUM_FALLBACK; k++)
 	{
-		if(ftSlot->format == FT_GLYPH_FORMAT_BITMAP)
+		FT_UInt fi;
+		if(ftFallback[k] && (fi = FT_Get_Char_Index(ftFallback[k], (FT_ULong) charCode)) != 0)
 		{
-			FT_Bitmap *glyphBitmap = &ftSlot->bitmap;
+			face = ftFallback[k];
+			FT_Set_Pixel_Sizes(face, 0, ftFace->size->metrics.y_ppem);
+			gIndex = fi;
+			fallback = true;
+		}
+	}
+	if (gIndex != 0 && FT_Load_Glyph(face, gIndex, FT_LOAD_DEFAULT | FT_LOAD_RENDER) == 0)
+	{
+		if(face->glyph->format == FT_GLYPH_FORMAT_BITMAP)
+		{
+			FT_Bitmap *glyphBitmap = &face->glyph->bitmap;
 
 			textureWidth = ALIGN8(glyphBitmap->width);
 			textureHeight = ALIGN8(glyphBitmap->rows);
@@ -249,14 +303,14 @@ ftgxCharData *FreeTypeGX::cacheGlyphData(wchar_t charCode)
 			if(textureHeight == 0)
 				textureHeight = 8;
 
-			this->fontData[charCode].renderOffsetX = (int16_t) ftFace->glyph->bitmap_left;
-			this->fontData[charCode].glyphAdvanceX = (uint16_t) (ftFace->glyph->advance.x >> 6);
-			this->fontData[charCode].glyphIndex = (uint32_t) gIndex;
+			this->fontData[charCode].renderOffsetX = (int16_t) face->glyph->bitmap_left;
+			this->fontData[charCode].glyphAdvanceX = (uint16_t) (face->glyph->advance.x >> 6);
+			this->fontData[charCode].glyphIndex = (uint32_t) (fallback ? 0 : gIndex);   // fallback glyphs: no kerning
 			this->fontData[charCode].textureWidth = (uint16_t) textureWidth;
 			this->fontData[charCode].textureHeight = (uint16_t) textureHeight;
-			this->fontData[charCode].renderOffsetY = (int16_t) ftFace->glyph->bitmap_top;
-			this->fontData[charCode].renderOffsetMax = (int16_t) ftFace->glyph->bitmap_top;
-			this->fontData[charCode].renderOffsetMin = (int16_t) glyphBitmap->rows - ftFace->glyph->bitmap_top;
+			this->fontData[charCode].renderOffsetY = (int16_t) face->glyph->bitmap_top;
+			this->fontData[charCode].renderOffsetMax = (int16_t) face->glyph->bitmap_top;
+			this->fontData[charCode].renderOffsetMin = (int16_t) glyphBitmap->rows - face->glyph->bitmap_top;
 			this->fontData[charCode].glyphDataTexture = NULL;
 
 			this->loadGlyphData(glyphBitmap, &this->fontData[charCode]);
@@ -676,4 +730,18 @@ void FreeTypeGX::copyFeatureToFramebuffer(f32 featureWidth, f32 featureHeight, i
 	GX_End();
 
 	this->setDefaultMode();
+}
+
+/**
+ * Registers a font file used for the characters the main font lacks. The file
+ * is read as glyphs are needed (nothing is kept in memory) and the face is made
+ * again after DeinitFreeType/InitFreeType.
+ */
+void AddFallbackFont(int slot, const char *path)
+{
+	if(slot < 0 || slot >= NUM_FALLBACK || !path)
+		return;
+	snprintf(fallbackPath[slot], sizeof(fallbackPath[slot]), "%s", path);
+	if(ftLibrary && !ftFallback[slot])
+		FT_New_Face(ftLibrary, fallbackPath[slot], 0, &ftFallback[slot]);
 }

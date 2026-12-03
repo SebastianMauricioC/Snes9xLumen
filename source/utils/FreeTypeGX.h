@@ -108,6 +108,7 @@ const GXColor ftgxWhite = (GXColor){0xff, 0xff, 0xff, 0xff}; /**< Constant color
 
 void InitFreeType(uint8_t* fontBuffer, FT_Long bufferSize);
 void DeinitFreeType();
+void AddFallbackFont(int slot, const char *path);
 void ChangeFontSize(FT_UInt pixelSize);
 wchar_t* charToWideChar(const char* p);
 void ClearFontData();

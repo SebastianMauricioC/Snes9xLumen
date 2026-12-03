@@ -12,6 +12,7 @@
 #define _NETWORKOP_H_
 
 bool InitializeNetwork(bool silent);
+int NetworkStatus(); // 0 off, 1 connecting, 2 connected
 bool ConnectShare (bool silent);
 void CloseShare();
 

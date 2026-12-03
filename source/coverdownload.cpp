@@ -559,69 +559,59 @@ static bool IsGame(int i)
 	return !browserList[i].isdir && browserList[i].displayname[0];
 }
 
-bool DownloadCovers(bool wholeFolder)
+struct DlTotals
 {
-	// the folder is listed by a background thread: wait for all its entries
-	WaitParseThread();
-	kind = (GCSettings.PreviewImage >= 0 && GCSettings.PreviewImage <= 2) ? GCSettings.PreviewImage : 1;
+	int saved, notFound, failed, error;
+	bool stopped, abort;     // stopped: B pressed or connection gone; abort: nothing could start
+	int kindsDone, kindsNothingToDo;
+};
 
-	if(browser.numEntries <= 0)
-		return false;
-	if(!wholeFolder && !IsGame(browser.selIndex))
-		return false;
-
+// One image type (kind) for the selected game or the whole folder. Counts go
+// to t; no messages here (DownloadCovers shows one for all three).
+static void DownloadKind(bool wholeFolder, int k, DlTotals &t)
+{
+	kind = k;
 	char folder[MAXPATHLEN];
 	CoverFolder(folder, sizeof(folder));
 
-	// the games that need a cover (names copied: the list can change)
+	// the games that need this image (names copied: the list can change)
 	std::vector<std::string> games;
 	if(wholeFolder)
 	{
-		int count = 0;
 		for(int i = 0; i < browser.numEntries; i++)
-		{
-			if(!IsGame(i))
-				continue;
-			count++;
-			if(!HasCover(folder, browserList[i].displayname))
+			if(IsGame(i) && !HasCover(folder, browserList[i].displayname))
 				games.push_back(browserList[i].displayname);
-		}
-		if(!count)
-		{
-			InfoPrompt("There are no games in this folder.");
-			return false;
-		}
 		if(games.empty())
 		{
-			InfoPrompt("All games in this folder already have one.");
-			return false;
+			t.kindsNothingToDo++;
+			return;
 		}
 	}
 	else
 		games.push_back(browserList[browser.selIndex].displayname);
 
-	if(!InitializeNetwork(false))
-		return false;
-	if(!EnsureIndex(wholeFolder))
-		return false;
+	if(!InitializeNetwork(false) || !EnsureIndex(wholeFolder))
+	{
+		t.abort = true;
+		return;
+	}
 	if(!MakeFolders(folder))
 	{
-		ErrorPrompt("Unable to create the folder.");
-		return false;
+		t.abort = true;
+		return;
 	}
+	t.kindsDone++;
 
-	int saved = 0, notFound = 0, failed = 0, error = 0, failedInARow = 0;
-	bool stopped = false;
+	int failedInARow = 0;
 	char msg[256];
 	const int scale = 256 * 1024;   // ShowProgress ignores totals under 256 KB
-
 	for(size_t n = 0; n < games.size(); n++)
 	{
 		if(wholeFolder)
 		{
 			if(StopRequested())
 			{
-				stopped = true;
+				t.stopped = true;
 				break;
 			}
 			// the progress window keeps its first text: no counter, the bar shows it
@@ -637,49 +627,86 @@ bool DownloadCovers(bool wholeFolder)
 		{
 			if(attempt)
 				usleep(500 * 1000);
-			r = DownloadCover(folder, games[n].c_str(), &error);
+			r = DownloadCover(folder, games[n].c_str(), &t.error);
 		}
 
-		if(r == COVER_SAVED) { saved++; failedInARow = 0; }
-		else if(r == COVER_NOT_FOUND) { notFound++; failedInARow = 0; }
+		if(r == COVER_SAVED) { t.saved++; failedInARow = 0; }
+		else if(r == COVER_NOT_FOUND) { t.notFound++; failedInARow = 0; }
 		else
 		{
-			failed++;
+			t.failed++;
 			if(++failedInARow >= 3)
 			{
-				stopped = true;   // the connection is gone: the next ones would fail too
+				t.stopped = true;   // the connection is gone: the next ones would fail too
 				break;
 			}
 		}
 	}
 	CancelAction();
+}
 
-	if(failed && !saved && !notFound)
-		ErrorPrompt(HttpsError(error, false));
+// Covers, screenshots and artwork together, for the selected game or the whole
+// folder; one message at the end.
+bool DownloadCovers(bool wholeFolder)
+{
+	// the folder is listed by a background thread: wait for all its entries
+	WaitParseThread();
+
+	if(browser.numEntries <= 0)
+		return false;
+	if(!wholeFolder && !IsGame(browser.selIndex))
+		return false;
+
+	if(wholeFolder)
+	{
+		int count = 0;
+		for(int i = 0; i < browser.numEntries; i++)
+			if(IsGame(i))
+				count++;
+		if(!count)
+		{
+			InfoPrompt("There are no games in this folder.");
+			return false;
+		}
+	}
+
+	DlTotals t;
+	memset(&t, 0, sizeof(t));
+	static const int order[3] = { 1, 0, 2 };   // covers, screenshots, artwork
+	for(int i = 0; i < 3 && !t.stopped && !t.abort; i++)
+		DownloadKind(wholeFolder, order[i], t);
+
+	if(t.abort && !t.saved && !t.kindsDone)
+		return false;   // the network or folder messages came from the failing step
+	if(t.failed && !t.saved && !t.notFound)
+		ErrorPrompt(HttpsError(t.error, false));
+	else if(wholeFolder && t.kindsNothingToDo == 3)
+		InfoPrompt("All games in this folder already have one.");
 	else if(!wholeFolder)
 	{
-		if(notFound)
+		if(!t.saved)
 			InfoPrompt("Nothing found for this game.");
 	}
 	else
 	{
-		snprintf(msg, sizeof(msg), gettext("Downloaded: %d. Not found: %d."), saved, notFound);
-		if(failed)
+		char msg[256];
+		snprintf(msg, sizeof(msg), gettext("Downloaded: %d. Not found: %d."), t.saved, t.notFound);
+		if(t.failed)
 		{
 			size_t l = strlen(msg);
 			snprintf(msg + l, sizeof(msg) - l, " %s", gettext("Failed: %d."));
 			char tmp[256];
-			snprintf(tmp, sizeof(tmp), msg, failed);
-			snprintf(msg, sizeof(msg), "%s (%d %s)", tmp, error, https_last_io_error());
+			snprintf(tmp, sizeof(tmp), msg, t.failed);
+			snprintf(msg, sizeof(msg), "%s (%d %s)", tmp, t.error, https_last_io_error());
 		}
-		if(stopped)
+		if(t.stopped)
 		{
 			size_t l = strlen(msg);
 			snprintf(msg + l, sizeof(msg) - l, " %s", gettext("Stopped."));
 		}
 		InfoPrompt(msg);
 	}
-	return saved > 0;
+	return t.saved > 0;
 }
 
 #endif

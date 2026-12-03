@@ -60,6 +60,7 @@ static char userAgent[96];
 struct NetJob
 {
 	char *host, *path, *post, *ctype;
+	char *saveTo;      // badge download: file to write (no callback)
 	rc_client_server_callback_t cb;
 	void *cbdata;
 	u8 *body;          // from https_request (https_free), or NULL
@@ -150,6 +151,25 @@ static void *WorkerMain(void *)
 		u32 len = 0;
 		int r = https_request(j->post ? "POST" : "GET", j->host, j->path, j->ctype, j->post, true,
 			&body, &len, RA_MAX_RESPONSE, NULL, NULL);
+			if(j->saveTo)
+			{
+				// a badge: straight to the SD card, nobody waits for the answer
+				if(r == 200 && body && len)
+				{
+					char tmp[MAXPATHLEN];
+					snprintf(tmp, sizeof(tmp), "%s.tmp", j->saveTo);
+					FILE *bf = fopen(tmp, "wb");
+					if(bf)
+					{
+						bool ok = fwrite(body, 1, len, bf) == len;
+						fclose(bf);
+						if(ok) rename(tmp, j->saveTo); else remove(tmp);
+					}
+				}
+				if(body) https_free(body);
+				free(j->host); free(j->path); free(j->saveTo); free(j);
+				continue;
+			}
 		if(r > 0)
 		{
 			j->status = r;
@@ -169,6 +189,8 @@ static void *WorkerMain(void *)
 	return NULL;
 }
 
+static rc_client_t *browse = NULL;
+
 void RA_Idle()
 {
 	if(!started)
@@ -185,6 +207,8 @@ void RA_Idle()
 		https_free(j->body);
 		free(j);
 	}
+	if(browse)
+		rc_client_idle(browse);
 }
 
 /****************************************************************************
@@ -596,3 +620,207 @@ const char *RA_Status()
 }
 
 #endif
+
+/****************************************************************************
+ * Browsing: the achievements of a game that is not running
+ *
+ * A second client, so a game being played is never touched. It never runs a
+ * frame; it only logs in, identifies the game by its hash and keeps a plain
+ * copy of the list for the menu. (Loading a game makes the server register a
+ * session for it, as in the real game.)
+ ***************************************************************************/
+
+static int browseState = RA_BROWSE_NONE;
+static char browseMsg[128] = "";
+static char browseTitle[96] = "";
+static RA_Ach *browseList = NULL;
+static int browseCount = 0;
+static RA_BrowseSummary browseSum;
+
+static uint32_t RC_CCONV NoMemory(uint32_t, uint8_t *, uint32_t, rc_client_t *)
+{
+	return 0;
+}
+
+static void BrowseClear()
+{
+	free(browseList);
+	browseList = NULL;
+	browseCount = 0;
+	browseTitle[0] = 0;
+	memset(&browseSum, 0, sizeof(browseSum));
+}
+
+static void RC_CCONV BrowseLoadCb(int result, const char *error, rc_client_t *c, void *)
+{
+	if(result != RC_OK)
+	{
+		snprintf(browseMsg, sizeof(browseMsg), "%s", result == RC_NO_GAME_LOADED ? gettext("No achievements for this game.") : (error ? error : ""));
+		browseState = RA_BROWSE_FAILED;
+		return;
+	}
+
+	const rc_client_game_t *game = rc_client_get_game_info(c);
+	snprintf(browseTitle, sizeof(browseTitle), "%s", game ? game->title : "");
+
+	rc_client_user_game_summary_t summary;
+	rc_client_get_user_game_summary(c, &summary);
+	browseSum.total = summary.num_core_achievements;
+	browseSum.unlocked = summary.num_unlocked_achievements;
+	browseSum.pointsTotal = summary.points_core;
+	browseSum.pointsUnlocked = summary.points_unlocked;
+
+	rc_client_achievement_list_t *list = rc_client_create_achievement_list(c,
+		RC_CLIENT_ACHIEVEMENT_CATEGORY_CORE, RC_CLIENT_ACHIEVEMENT_LIST_GROUPING_LOCK_STATE);
+	if(list)
+	{
+		uint32_t n = 0;
+		for(uint32_t b = 0; b < list->num_buckets; b++)
+			n += list->buckets[b].num_achievements;
+		browseList = n ? (RA_Ach *)calloc(n, sizeof(RA_Ach)) : NULL;
+		// unlocked first, then the locked ones, each in the site's order
+		for(int pass = 0; browseList && pass < 2; pass++)
+		{
+			for(uint32_t b = 0; b < list->num_buckets; b++)
+			{
+				const rc_client_achievement_bucket_t *bk = &list->buckets[b];
+				for(uint32_t i = 0; i < bk->num_achievements; i++)
+				{
+					const rc_client_achievement_t *a = bk->achievements[i];
+					bool un = a->unlocked != 0;
+					if(un != (pass == 0))
+						continue;
+					RA_Ach *o = &browseList[browseCount++];
+					snprintf(o->title, sizeof(o->title), "%s", a->title ? a->title : "");
+					snprintf(o->desc, sizeof(o->desc), "%s", a->description ? a->description : "");
+					o->points = a->points;
+					rc_client_achievement_get_image_url(a, un ? RC_CLIENT_ACHIEVEMENT_STATE_UNLOCKED : RC_CLIENT_ACHIEVEMENT_STATE_ACTIVE, o->badge, sizeof(o->badge));
+					o->unlocked = un;
+				}
+			}
+		}
+		rc_client_destroy_achievement_list(list);
+	}
+	browseMsg[0] = 0;
+	browseState = RA_BROWSE_READY;
+}
+
+static void RC_CCONV BrowseLoginCb(int result, const char *error, rc_client_t *, void *)
+{
+	// a failed login also fails the game load waiting for it
+	if(result != RC_OK)
+		snprintf(browseMsg, sizeof(browseMsg), "%s", error ? error : gettext("Login failed"));
+}
+
+void RA_BrowseClose()
+{
+	if(browse)
+		rc_client_unload_game(browse);
+	BrowseClear();
+	browseState = RA_BROWSE_NONE;
+	browseMsg[0] = 0;
+}
+
+static void BrowseFail(const char *msg)
+{
+	snprintf(browseMsg, sizeof(browseMsg), "%s", msg);
+	browseState = RA_BROWSE_FAILED;
+}
+
+void RA_BrowseOpen(const char *hash)
+{
+	RA_BrowseClose();
+	if(!GCSettings.RAEnabled)
+		return BrowseFail(gettext("RetroAchievements is off (Settings > Network)."));
+	if(!GCSettings.RAUser[0] || !GCSettings.RAToken[0])
+		return BrowseFail(gettext("Log in from Settings > Network."));
+	if(!InitializeNetwork(true))
+		return BrowseFail(gettext("No network"));
+
+	Start();
+	if(!browse)
+	{
+		browse = rc_client_create(NoMemory, ServerCall);
+		rc_client_set_hardcore_enabled(browse, 0);
+		rc_client_set_get_time_millisecs_function(browse, GetMillis);
+	}
+	if(!rc_client_get_user_info(browse))
+		rc_client_begin_login_with_token(browse, GCSettings.RAUser, GCSettings.RAToken, BrowseLoginCb, NULL);
+	browseState = RA_BROWSE_LOADING;
+	rc_client_begin_load_game(browse, hash, BrowseLoadCb, NULL);
+}
+
+int RA_BrowseState() { return browseState; }
+const char *RA_BrowseMessage() { return browseMsg; }
+const char *RA_BrowseTitle() { return browseTitle; }
+const RA_BrowseSummary *RA_BrowseGetSummary() { return &browseSum; }
+int RA_BrowseCount() { return browseCount; }
+const RA_Ach *RA_BrowseGet(int i) { return (i >= 0 && i < browseCount) ? &browseList[i] : NULL; }
+
+bool RA_HashBuffer(const u8 *rom, u32 size, char hash[33])
+{
+	hash[0] = 0;
+	return rom && size && rc_hash_generate_from_buffer(hash, RC_CONSOLE_SUPER_NINTENDO, rom, size);
+}
+
+void RA_BrowseAbort(const char *msg)
+{
+	if(browse)
+		rc_client_unload_game(browse);
+	BrowseFail(msg);
+}
+
+static void MakeDirs(const char *path)
+{
+	char p[MAXPATHLEN];
+	snprintf(p, sizeof(p), "%s", path);
+	char *s = strstr(p, ":/");
+	s = s ? s + 2 : p;
+	while((s = strchr(s, '/')) != NULL)
+	{
+		*s = 0;
+		mkdir(p, 0777);
+		*s++ = '/';
+	}
+	mkdir(p, 0777);
+}
+
+bool RA_BrowseBadge(int i, char *path, unsigned size)
+{
+	if(i < 0 || i >= browseCount || !browseList[i].badge[0])
+		return false;
+	RA_Ach *a = &browseList[i];
+
+	const char *name = strrchr(a->badge, '/');
+	if(!name || !name[1])
+		return false;
+	char folder[MAXPATHLEN];
+	snprintf(folder, sizeof(folder), "%s%s/badges", pathPrefix[GCSettings.SaveMethod], APPFOLDER);
+	snprintf(path, size, "%s%s", folder, name);
+
+	struct stat st;
+	if(stat(path, &st) == 0 && st.st_size > 0)
+		return true;
+	if(a->badgeAsked || !started)
+		return false;
+	a->badgeAsked = true;
+
+	NetJob *j = (NetJob *)calloc(1, sizeof(NetJob));
+	if(!j)
+		return false;
+	const char *u = a->badge;
+	if(strncmp(u, "https://", 8) == 0) u += 8;
+	else if(strncmp(u, "http://", 7) == 0) u += 7;
+	const char *slash = strchr(u, '/');
+	if(!slash)
+	{
+		free(j);
+		return false;
+	}
+	MakeDirs(folder);
+	j->host = Dup(u, (size_t)(slash - u));
+	j->path = Dup(slash, strlen(slash));
+	j->saveTo = Dup(path, strlen(path));
+	Push(&pendingHead, &pendingTail, j);
+	return false;
+}

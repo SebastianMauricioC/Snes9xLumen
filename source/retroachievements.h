@@ -49,6 +49,42 @@ const char *RA_Status();
 bool RA_ToastActive();
 void RA_DrawToast(int screenWidth, int screenHeight);
 
+// The achievements of a game that is not running (game details screen). A
+// second rcheevos client, independent of the running game. RA_BrowseOpen
+// hashes the ROM (header already removed) and loads the list asynchronously;
+// RA_Idle() (call it from the menu loop) delivers the answer.
+struct RA_Ach
+{
+	char title[72];
+	char desc[112];
+	char badge[96];       // URL of its badge picture
+	bool badgeAsked;      // download already queued
+	u32 points;
+	bool unlocked;
+};
+
+struct RA_BrowseSummary
+{
+	u32 total, unlocked, pointsTotal, pointsUnlocked;
+};
+
+enum { RA_BROWSE_NONE = 0, RA_BROWSE_LOADING, RA_BROWSE_READY, RA_BROWSE_FAILED };
+
+// The hash RetroAchievements knows a ROM by (header removed). False if none.
+bool RA_HashBuffer(const u8 *rom, u32 size, char hash[33]);
+void RA_BrowseOpen(const char *hash);
+void RA_BrowseClose();
+void RA_BrowseAbort(const char *msg);       // gives up waiting: state becomes FAILED
+int RA_BrowseState();
+const char *RA_BrowseMessage();               // why it failed
+const char *RA_BrowseTitle();                 // the game's name on the site
+const RA_BrowseSummary *RA_BrowseGetSummary();
+int RA_BrowseCount();                         // unlocked ones first
+const RA_Ach *RA_BrowseGet(int i);
+// Badge picture of achievement i: true (and its file in path) when it is on the
+// SD card. Otherwise the download is queued once, for the background thread.
+bool RA_BrowseBadge(int i, char *path, unsigned size);
+
 #else
 
 static inline void RA_HashROM(const u8 *, u32) {}

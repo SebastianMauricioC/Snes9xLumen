@@ -132,6 +132,7 @@ struct SGCSettings{
 	char 	ImageFolder[MAXPATHLEN]; 	// Saved image folder path 
 	int		HideSRAMSaving;
 	int		MenuLayout;	// MENU_LAYOUT_*
+	int		GameDetails;	// A on a game opens its details first (1) or loads it (0)
 	int		AutoloadGame;
 
 	char	smbip[80];
@@ -140,6 +141,7 @@ struct SGCSettings{
 	char	smbshare[20];
 
 	int		RAEnabled;		// RetroAchievements (softcore)
+	int		NetAuto;		// connect the network at start: 0 off, 1 on
 	char	RAUser[32];
 	char	RAToken[48];	// from the password login; the password is not kept
 

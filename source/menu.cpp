@@ -31,6 +31,7 @@
 #include "gcunzip.h"
 #include "networkop.h"
 #include "coverdownload.h"
+#include "gamemeta.h"
 #include "retroachievements.h"
 #include "fileop.h"
 #include "sram.h"
@@ -166,6 +167,28 @@ static void ResetText()
 	}
 }
 
+
+#ifdef HW_RVL
+// jp.ttf and ko.ttf (next to the app) also draw the Japanese and Korean
+// characters of file names, whatever language the menu is in. Called once the
+// settings are loaded, when the app's folder is known.
+static void LoadFallbackFonts()
+{
+	static const char *fallbackNames[2] = { "jp.ttf", "ko.ttf" };
+	for(int k = 0; k < 2; k++)
+	{
+		char fpath[1100];
+		snprintf(fpath, sizeof(fpath), "%s/%s", appPath, fallbackNames[k]);
+		struct stat fst;
+		if(stat(fpath, &fst) == 0 && fst.st_size > 0 && strlen(fpath) < 500)
+		{
+			HaltGui();
+			AddFallbackFont(k, fpath);   // read from the card as needed, not kept in memory
+			ResumeGui();
+		}
+	}
+}
+#endif
 static int currentLanguage = -1;
 
 void ChangeLanguage() {
@@ -366,15 +389,22 @@ WindowPrompt(const char *title, const char *msg, const char *btn1Label, const ch
 	return WindowPromptEx(title, msg, btn1Label, btn2Label, false);
 }
 
-// Plus on a game list: images of the current preview type (screenshots,
-// covers or artwork) for the selected game or the whole folder.
-// Returns true when an image was saved (the caller reloads its previews).
+// The game information comes along with images: once, when there is none yet
+// on the card and the network is up (the images just came through it).
+static void FetchGameInfoAlong()
+{
+	if(!Meta_HaveCache() && NetworkStatus() == 2)
+		Meta_Download();
+}
+
+// Plus on a game list: covers, screenshots and artwork for the selected game
+// or the whole folder, in one go. Returns true when an image was saved (the
+// caller reloads its previews).
 static bool CoverDownloadPrompt()
 {
 	if(browser.numEntries <= 0)
 		return false;
-	static const char *types[3] = { "Screenshots", "Covers", "Artwork" };
-	const char *title = types[(GCSettings.PreviewImage >= 0 && GCSettings.PreviewImage <= 2) ? GCSettings.PreviewImage : 1];
+	const char *title = "Images";
 	bool game = !browserList[browser.selIndex].isdir;
 	int choice;
 	if(game)
@@ -382,10 +412,26 @@ static bool CoverDownloadPrompt()
 		choice = WindowPromptEx(title, "Download from the internet? (B: cancel)", "This game", "All games", true);
 		if(choice < 0)
 			return false;
-		return DownloadCovers(choice == 0);
+		bool got = DownloadCovers(choice == 0);
+		FetchGameInfoAlong();
+		return got;
 	}
 	choice = WindowPromptEx(title, "Download for the games in this folder? (B: cancel)", "All games", NULL, true);
-	return choice == 1 && DownloadCovers(true);
+	bool got = choice == 1 && DownloadCovers(true);
+	if(choice == 1)
+		FetchGameInfoAlong();
+	return got;
+}
+
+// The selected game's three images (screenshot, cover, artwork), one after the
+// other, and the game information with them. True when any image was saved.
+static bool DownloadImagesOfSelection()
+{
+	if(browser.numEntries <= 0 || browserList[browser.selIndex].isdir)
+		return false;
+	bool any = DownloadCovers(false);   // all three types
+	FetchGameInfoAlong();
+	return any;
 }
 
 /****************************************************************************
@@ -1078,6 +1124,22 @@ static const GXColor colMuted = (GXColor){120, 128, 140, 255};
 
 #define BROWSER_FOLDER_CHANGED 1000
 
+static bool GameDetailsScreen(bool &coversChanged);
+static bool detailsCoversChanged = false;   // a cover was downloaded from the details: reload the previews
+
+// A on a game: with Game Details on, its details first; "Play" there loads
+// it. (Inside a 7z archive there is no details screen.)
+static bool ProceedToLoad()
+{
+	if(!GCSettings.GameDetails || inSz)
+		return true;
+	bool cc = false;
+	bool play = GameDetailsScreen(cc);
+	if(cc)
+		detailsCoversChanged = true;
+	return play;
+}
+
 // Opens the selected folder or loads the selected game (same steps as the
 // classic screen). Returns MENU_EXIT when a game was loaded,
 // MENU_GAMESELECTION to rebuild the screen, BROWSER_FOLDER_CHANGED (the GUI
@@ -1091,6 +1153,9 @@ static int OpenBrowserSelection()
 			return BROWSER_FOLDER_CHANGED;
 		return MENU_GAMESELECTION;
 	}
+
+	if(!ProceedToLoad())
+		return MENU_NONE;
 
 	mainWindow->SetState(STATE_DISABLED);
 	SavePrefs(SILENT);
@@ -1149,6 +1214,836 @@ struct SidebarItem
 	~SidebarItem() { delete icon; }
 };
 
+// Wi-Fi icon in the top bar of every layout: slashed grey while the network
+// has not been started, filling up while it connects, full blue once it is
+// up. (The Wii does not report signal strength: this shows the state.)
+struct NetIcon
+{
+	GuiImageData dOff, d1, d2, d3, d4;
+	GuiImage img;
+	int shown;
+
+	NetIcon() : dOff(net_off_png), d1(net_1_png), d2(net_2_png), d3(net_3_png), d4(net_4_png),
+		img(&dOff), shown(0) {}
+
+	void Update(u64 nowTicks)
+	{
+		int st = NetworkStatus();
+		int level = (st == 2) ? 4 : (st == 1) ? 1 + (int)((ticks_to_millisecs(nowTicks) / 250) % 3) : 0;
+		if(level == shown)
+			return;
+		shown = level;
+		img.SetImage(level == 0 ? &dOff : level == 1 ? &d1 : level == 2 ? &d2 : level == 3 ? &d3 : &d4);
+	}
+};
+
+/****************************************************************************
+ * Game details
+ *
+ * 1 on a game of the list: what is known about the file (without loading
+ * it into the emulator, so a running game is not touched) and, with
+ * RetroAchievements on, its achievements, unlocked or not.
+ ***************************************************************************/
+
+struct RomInfo
+{
+	bool valid;
+	char title[24];
+	const char *map;
+	u32 sramKB;
+	const char *region;
+	int version;
+};
+
+static void ParseRomHeader(const u8 *rom, u32 size, RomInfo &ri)
+{
+	static const char *regions[] = { "Japan", "USA", "Europe", "Scandinavia", "Finland", "Denmark", "France",
+		"Netherlands", "Spain", "Germany", "Italy", "China", "Indonesia", "Korea", "Global", "Canada", "Brazil", "Australia" };
+	static const u32 offs[3] = { 0x7FC0, 0xFFC0, 0x40FFC0 };   // LoROM, HiROM, ExHiROM
+	memset(&ri, 0, sizeof(ri));
+	for(int i = 0; i < 3; i++)
+	{
+		u32 o = offs[i];
+		if(size < o + 0x20)
+			continue;
+		const u8 *h = rom + o;
+		if(((h[0x1C] | (h[0x1D] << 8)) ^ (h[0x1E] | (h[0x1F] << 8))) != 0xFFFF)   // checksum and its complement
+			continue;
+
+		ri.valid = true;
+		for(int c = 0; c < 21; c++)
+			ri.title[c] = (h[c] >= 0x20 && h[c] < 0x7F) ? h[c] : ' ';
+		for(int c = 20; c >= 0 && ri.title[c] == ' '; c--)
+			ri.title[c] = 0;
+		switch(h[0x15] & 0x0F)
+		{
+			case 0: ri.map = "LoROM"; break;
+			case 1: ri.map = "HiROM"; break;
+			case 2: ri.map = "LoROM + S-DD1"; break;
+			case 3: ri.map = "LoROM + SA-1"; break;
+			case 5: ri.map = "ExHiROM"; break;
+			default: ri.map = "?"; break;
+		}
+		ri.sramKB = (h[0x18] > 0 && h[0x18] <= 12) ? (1u << h[0x18]) : 0;
+		ri.region = h[0x19] < 18 ? regions[h[0x19]] : "?";
+		ri.version = h[0x1B];
+		return;
+	}
+}
+
+// Reads the selected game's file into MEM2, never into the emulator's own
+// buffer. The caller frees it. off: bytes of copier header to skip.
+static u8 *ReadRomForDetails(u32 &off, u32 &size)
+{
+	off = size = 0;
+	char path[MAXPATHLEN + 1];
+	if(strlen(browser.dir) + strlen(browserList[browser.selIndex].filename) >= MAXPATHLEN)
+		return NULL;
+	snprintf(path, sizeof(path), "%s%s", browser.dir, browserList[browser.selIndex].filename);
+
+	struct stat st;
+	if(stat(path, &st) != 0 || st.st_size <= 0)
+		return NULL;
+	u32 cap = (u32)st.st_size + 0x20;   // just the file, not the 8 MB the game loader reserves
+	if(cap > Memory.MAX_ROM_SIZE + 0x200)
+		cap = Memory.MAX_ROM_SIZE + 0x200;
+	u8 *buf = (u8 *)mem2_malloc(cap);
+	if(!buf)
+		return NULL;
+	size_t n = LoadFile((char *)buf, path, 0, cap, NOTSILENT);
+	if(n == 0)
+	{
+		mem2_free(buf);
+		return NULL;
+	}
+	if(n % 0x2000 == 0x200)
+		off = 0x200;
+	size = n - off;
+	return buf;
+}
+
+struct DetailBtn
+{
+	GuiText txt;
+	GuiImage img, over;
+	GuiButton btn;
+
+	DetailBtn(GuiImageData *a, GuiImageData *b, const char *label, int fontSize, GuiSound *so, GuiSound *sc)
+		: txt(label, fontSize, (GXColor){0, 0, 0, 255}), img(a), over(b), btn(a->GetWidth(), a->GetHeight())
+	{
+		btn.SetLabel(&txt);
+		btn.SetImage(&img);
+		btn.SetImageOver(&over);
+		btn.SetSoundOver(so);
+		btn.SetSoundClick(sc);
+		btn.SetTrigger(trigA);
+		btn.SetTrigger(trig2);
+		btn.SetEffectGrow();
+	}
+	// bottom row of the window
+	void Bottom(int x)
+	{
+		btn.SetAlignment(ALIGN_CENTRE, ALIGN_BOTTOM);
+		btn.SetPosition(x, -12);
+	}
+	void At(int x, int y)
+	{
+		btn.SetAlignment(ALIGN_LEFT, ALIGN_TOP);
+		btn.SetPosition(x, y);
+	}
+};
+
+#define ACH_ROWS 5
+#define DET_W 616
+#define DET_H 440
+static const GXColor colWhite = (GXColor){255, 255, 255, 255};
+static const GXColor colGreen = (GXColor){46, 160, 67, 255};
+static const GXColor colPanel = (GXColor){238, 240, 243, 255};
+static const GXColor colBand  = (GXColor){43, 47, 54, 255};
+
+// One achievement of the list: a card with a stripe (green when unlocked),
+// title, description, state and points.
+struct AchRow
+{
+	GuiImage card, stripeOn, stripeOff, badge;
+	GuiText title, desc, status, pts;
+	u8 *buf;        // decoded badge (64x64)
+	int loadedIdx;  // list index whose badge is in buf, -1 none
+	int y;
+
+	AchRow() : card(568, 52, colWhite), stripeOn(8, 52, colGreen), stripeOff(8, 52, (GXColor){190, 195, 203, 255}),
+		title(NULL, 16, colText), desc(NULL, 13, colMuted), status(NULL, 13, colMuted), pts(NULL, 13, colMuted),
+		buf(NULL), loadedIdx(-1), y(0)
+	{
+		GuiText *all[4] = { &title, &desc, &status, &pts };
+		for(int k = 0; k < 4; k++)
+			all[k]->SetAlignment(ALIGN_LEFT, ALIGN_TOP);
+		desc.SetWrap(true, 380, 2);
+		title.SetMaxWidth(380);
+		status.SetMaxWidth(100);
+		pts.SetMaxWidth(100);
+		badge.SetAlignment(ALIGN_LEFT, ALIGN_TOP);
+		badge.SetVisible(false);
+	}
+	void Place(int yy)
+	{
+		y = yy;
+		card.SetPosition(24, y);
+		stripeOn.SetPosition(24, y);
+		stripeOff.SetPosition(24, y);
+		title.SetPosition(88, y);
+		desc.SetPosition(88, y + 17);
+		status.SetPosition(488, y + 8);
+		pts.SetPosition(488, y + 27);
+	}
+	void Append(GuiWindow &w)
+	{
+		w.Append(&card);
+		w.Append(&stripeOn);
+		w.Append(&stripeOff);
+		w.Append(&badge);
+		w.Append(&title);
+		w.Append(&desc);
+		w.Append(&status);
+		w.Append(&pts);
+	}
+	// shows the decoded badge in the left of the card (48 px)
+	void ShowBadge(int w, int h, int idx)
+	{
+		float s = 42.0f / (w > h ? w : h);
+		badge.SetImage(buf, w, h);
+		badge.SetScale(s);
+		badge.SetPosition(38, (int)(y + (52 - h * s) / 2));
+		badge.SetVisible(true);
+		loadedIdx = idx;
+	}
+	void Clear()
+	{
+		card.SetVisible(false);
+		stripeOn.SetVisible(false);
+		stripeOff.SetVisible(false);
+		badge.SetVisible(false);
+		loadedIdx = -1;
+		title.SetText(NULL);
+		desc.SetText(NULL);
+		status.SetText(NULL);
+		pts.SetText(NULL);
+	}
+	void Fill(const RA_Ach *a)
+	{
+		char line[32];
+		card.SetVisible(true);
+		badge.SetVisible(false);
+		loadedIdx = -1;
+		stripeOn.SetVisible(a->unlocked);
+		stripeOff.SetVisible(!a->unlocked);
+		title.SetText(a->title);
+		title.SetColor(a->unlocked ? colText : colMuted);
+		desc.SetText(a->desc);
+		status.SetText(gettext(a->unlocked ? "Unlocked" : "Locked"));
+		status.SetColor(a->unlocked ? colGreen : colMuted);
+		snprintf(line, sizeof(line), gettext("%u pts"), (unsigned)a->points);
+		pts.SetText(line);
+	}
+};
+
+// A "label  value" line of the details.
+struct InfoRow
+{
+	GuiText label, value;
+	InfoRow(const char *name) : label(name, 14, colMuted), value(NULL, 16, colText)
+	{
+	}
+	// label at x, value labelW further right (at most valueW wide)
+	void Place(int x, int y, int labelW, int valueW)
+	{
+		label.SetAlignment(ALIGN_LEFT, ALIGN_TOP);
+		label.SetPosition(x, y + 2);
+		value.SetAlignment(ALIGN_LEFT, ALIGN_TOP);
+		value.SetPosition(x + labelW, y);
+		value.SetMaxWidth(valueW);
+	}
+	void Set(const char *s)
+	{
+		value.SetText(s && s[0] ? s : "-");
+	}
+};
+
+// Returns true when "Play" was chosen; coversChanged when a cover was
+// downloaded from here.
+static bool GameDetailsScreen(bool &coversChanged)
+{
+	coversChanged = false;
+	if(browserList[browser.selIndex].isdir || inSz)
+		return false;
+
+	// the file: header information, the CRC databases know it by and the
+	// hash achievements know it by
+	u32 off, size;
+	u8 *buf = ReadRomForDetails(off, size);
+	if(!buf)
+	{
+		WindowPrompt("Game details", "The file could not be read.", "OK", NULL);
+		return false;
+	}
+	RomInfo ri;
+	char hash[33] = "";
+	ParseRomHeader(buf + off, size, ri);
+	bool hashed = RA_HashBuffer(buf + off, size, hash);
+	u32 crc = Meta_CRC32(buf + off, size);
+	mem2_free(buf);
+
+	GuiSound btnSoundOver(button_over_pcm, button_over_pcm_size, SOUND_PCM);
+	GuiSound btnSoundClick(button_click_pcm, button_click_pcm_size, SOUND_PCM);
+	GuiImageData btnOutline(button_prompt_png);
+	GuiImageData btnOutlineOver(button_prompt_over_png);
+	GuiImageData smallData(button_small_png);
+	GuiImageData smallOverData(button_small_over_png);
+
+	GuiTrigger trigB;
+	trigB.SetButtonOnlyTrigger(-1, WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B, PAD_BUTTON_B, WIIDRC_BUTTON_B);
+	GuiTrigger trigClose;   // 1 again: back to the list
+	trigClose.SetButtonOnlyTrigger(-1, WPAD_BUTTON_1 | WPAD_CLASSIC_BUTTON_X, PAD_BUTTON_X, WIIDRC_BUTTON_X);
+	// up / down (turned with the Wiimote held sideways) turn the pages
+	GuiTrigger trigPrev, trigNext;
+	trigPrev.SetButtonOnlyTrigger(-1, (GCSettings.WiimoteOrientation ? WPAD_BUTTON_RIGHT : WPAD_BUTTON_UP) | WPAD_CLASSIC_BUTTON_UP, PAD_BUTTON_UP, WIIDRC_BUTTON_UP);
+	trigNext.SetButtonOnlyTrigger(-1, (GCSettings.WiimoteOrientation ? WPAD_BUTTON_LEFT : WPAD_BUTTON_DOWN) | WPAD_CLASSIC_BUTTON_DOWN, PAD_BUTTON_DOWN, WIIDRC_BUTTON_DOWN);
+
+	char line[200];
+
+	// ================= details page =================
+	GuiWindow detailsWin(DET_W, DET_H);
+	detailsWin.SetAlignment(ALIGN_CENTRE, ALIGN_MIDDLE);
+	GuiImage detBg(DET_W, DET_H, colPanel);
+	GuiImage detBand(DET_W, 64, colBand);
+
+	GuiText nameTxt(browserList[browser.selIndex].displayname, 24, colWhite);
+	nameTxt.SetAlignment(ALIGN_LEFT, ALIGN_TOP);
+	nameTxt.SetPosition(24, 8);
+	nameTxt.SetMaxWidth(568);
+	GuiText subTxt(NULL, 15, (GXColor){190, 196, 206, 255});
+	subTxt.SetAlignment(ALIGN_LEFT, ALIGN_TOP);
+	subTxt.SetPosition(24, 38);
+	subTxt.SetMaxWidth(568);
+
+	// The three images of the game (cover, screenshot, artwork), each in a
+	// container shaped like the image, as on the game list.
+	GuiImageData shapeData[3] = { GuiImageData(bg_preview_small_empty_png), GuiImageData(bg_preview_small_square_png), GuiImageData(bg_preview_small_wide_png) };
+	GuiImage shapes[3][3];   // [slot][shape]
+	GuiImage slotImg[3];
+	GuiText slotNone[3] = { GuiText("No image", 14, colMuted), GuiText("No image", 14, colMuted), GuiText("No image", 14, colMuted) };
+	GuiText slotCaption[3] = { GuiText("Cover", 13, colMuted), GuiText("Screenshot", 13, colMuted), GuiText("Artwork", 13, colMuted) };
+	static const int slotKind[3] = { 1, 0, 2 };                    // download kinds: screenshots 0, covers 1, artwork 2
+	const int SLOT_CY = 72 + 60;                                   // vertical centre of the strip
+	const int slotCX[3] = { 24 + 95, 24 + 284, 24 + 473 };
+	for(int k = 0; k < 3; k++)
+	{
+		for(int s = 0; s < 3; s++)
+		{
+			shapes[k][s].SetImage(&shapeData[s]);
+			shapes[k][s].SetAlignment(ALIGN_CENTRE, ALIGN_MIDDLE);
+			shapes[k][s].SetPosition(slotCX[k] - DET_W / 2, SLOT_CY - DET_H / 2);
+		}
+		slotImg[k].SetAlignment(ALIGN_CENTRE, ALIGN_MIDDLE);
+		slotImg[k].SetPosition(slotCX[k] - DET_W / 2, SLOT_CY - DET_H / 2);
+		slotNone[k].SetAlignment(ALIGN_CENTRE, ALIGN_MIDDLE);
+		slotNone[k].SetPosition(slotCX[k] - DET_W / 2, SLOT_CY - DET_H / 2);
+		slotCaption[k].SetAlignment(ALIGN_CENTRE, ALIGN_MIDDLE);
+		slotCaption[k].SetPosition(slotCX[k] - DET_W / 2, 72 + 120 + 12 - DET_H / 2);
+	}
+	u8 *imgBuffer[3];
+	for(int k = 0; k < 3; k++)
+		imgBuffer[k] = MEM_ALLOC(640 * 480 * 4);
+
+	// (re)loads the three images from the card
+	struct SlotLoader
+	{
+		static void Load(u8 **buf, GuiImage slotImg[3], GuiText slotNone[3], GuiImage shapes[3][3])
+		{
+			static const float cscale[3] = { 0.44f, 0.9f, 1.0f };                          // container scale, to fit the 120 px strip
+			static const float fit[3][2] = { { 116, 252 }, { 116, 116 }, { 116, 88 } };    // image area in each container
+			static const int kinds[3] = { 1, 0, 2 };
+			for(int k = 0; k < 3; k++)
+			{
+				const char *folder = kinds[k] == 0 ? GCSettings.ScreenshotsFolder : kinds[k] == 2 ? GCSettings.ArtworkFolder : GCSettings.CoverFolder;
+				char path[MAXJOLIET + 1];
+				snprintf(path, MAXJOLIET, "%s%s/%s.png", pathPrefix[GCSettings.LoadMethod], folder, browserList[browser.selIndex].displayname);
+				int w, h, which = 2;   // wide container when there is no image
+				bool have = DecodePNGFromFile(path, &w, &h, buf[k], 640, 480);
+				if(have)
+				{
+					which = ImageShape(w, h);
+					slotImg[k].SetImage(buf[k], w, h);
+					slotImg[k].SetScale(MIN(fit[which][0] * cscale[which] / w, fit[which][1] * cscale[which] / h));
+				}
+				else
+					slotImg[k].SetImage(NULL, 0, 0);
+				slotImg[k].SetVisible(have);
+				slotNone[k].SetVisible(!have);
+				for(int s = 0; s < 3; s++)
+				{
+					shapes[k][s].SetVisible(s == which);
+					shapes[k][s].SetScale(cscale[s]);
+				}
+			}
+		}
+	};
+	SlotLoader::Load(imgBuffer, slotImg, slotNone, shapes);
+
+	DetailBtn imagesBtn(&smallData, &smallOverData, "Get images", 17, &btnSoundOver, &btnSoundClick);
+	imagesBtn.At(24 + 104 + 8, 318);
+
+	// facts, in two columns
+	InfoRow rowDev("Developer"), rowPub("Publisher"), rowYear("Released"), rowGenre("Genre"),
+		rowPlayers("Players"), rowRegion("Region"), rowRom("ROM"), rowSave("Save RAM");
+	InfoRow *left[4] = { &rowDev, &rowPub, &rowYear, &rowGenre };
+	InfoRow *right[4] = { &rowPlayers, &rowRegion, &rowRom, &rowSave };
+	for(int i = 0; i < 4; i++)
+	{
+		left[i]->Place(24, 216 + i * 24, 100, 175);
+		right[i]->Place(316, 216 + i * 24, 100, 176);
+	}
+	InfoRow *rows[8] = { &rowDev, &rowPub, &rowYear, &rowGenre, &rowPlayers, &rowRegion, &rowRom, &rowSave };
+
+	GameMeta meta;
+	bool haveMeta = false;
+	struct MetaFill
+	{
+		static void Apply(const GameMeta &m, bool have, InfoRow &dev, InfoRow &pub, InfoRow &year, InfoRow &genre, InfoRow &players, GuiText &sub, const char *fallback)
+		{
+			char s[64];
+			dev.Set(have ? m.developer : NULL);
+			pub.Set(have ? m.publisher : NULL);
+			if(have && m.year)
+				snprintf(s, sizeof(s), "%d", m.year);
+			else
+				s[0] = 0;
+			year.Set(s);
+			genre.Set(have ? m.genre : NULL);
+			if(have && m.players)
+				snprintf(s, sizeof(s), "%d", m.players);
+			else
+				s[0] = 0;
+			players.Set(s);
+
+			char t[160];
+			t[0] = 0;
+			if(have && m.developer[0])
+				snprintf(t, sizeof(t), "%s", m.developer);
+			if(have && m.year)
+				snprintf(t + strlen(t), sizeof(t) - strlen(t), "%s%d", t[0] ? "  -  " : "", m.year);
+			if(have && m.genre[0])
+				snprintf(t + strlen(t), sizeof(t) - strlen(t), "%s%s", t[0] ? "  -  " : "", m.genre);
+			sub.SetText(t[0] ? t : fallback);
+		}
+	};
+	snprintf(line, sizeof(line), "%s", browserList[browser.selIndex].filename);
+	haveMeta = Meta_Lookup(crc, meta);
+	MetaFill::Apply(meta, haveMeta, rowDev, rowPub, rowYear, rowGenre, rowPlayers, subTxt, line);
+
+	u32 mb10 = (size * 10 + 0x80000) / 0x100000;
+	if(ri.valid)
+	{
+		snprintf(line, sizeof(line), "%s, %u.%u MB", ri.map, (unsigned)(mb10 / 10), (unsigned)(mb10 % 10));
+		rowRom.Set(line);
+		snprintf(line, sizeof(line), gettext("%s, version 1.%u"), ri.region, (unsigned)ri.version);
+		rowRegion.Set(line);
+		if(ri.sramKB)
+		{
+			snprintf(line, sizeof(line), "%u KB", (unsigned)ri.sramKB);
+			rowSave.Set(line);
+		}
+		else
+			rowSave.Set(NULL);
+	}
+	else
+	{
+		snprintf(line, sizeof(line), "%u.%u MB", (unsigned)(mb10 / 10), (unsigned)(mb10 % 10));
+		rowRom.Set(line);
+		rowRegion.Set(NULL);
+		rowSave.Set(NULL);
+	}
+
+	DetailBtn infoBtn(&smallData, &smallOverData, haveMeta ? "Update info" : "Get info", 17, &btnSoundOver, &btnSoundClick);
+	infoBtn.At(24, 318);
+	GuiText infoHint(NULL, 13, colMuted);
+	infoHint.SetAlignment(ALIGN_LEFT, ALIGN_TOP);
+	infoHint.SetPosition(24, 360);
+	infoHint.SetMaxWidth(230);
+
+	// achievements summary
+	GuiText achLabel("RetroAchievements", 14, colMuted);
+	achLabel.SetAlignment(ALIGN_LEFT, ALIGN_TOP);
+	achLabel.SetPosition(264, 318);
+	GuiImage barBg(328, 12, (GXColor){214, 218, 224, 255});
+	barBg.SetAlignment(ALIGN_LEFT, ALIGN_TOP);
+	barBg.SetPosition(264, 337);
+	GuiImage barFill(328, 12, colGreen);
+	barFill.SetAlignment(ALIGN_LEFT, ALIGN_TOP);
+	barFill.SetPosition(264, 337);
+	GuiText achTxt(NULL, 15, colText);
+	achTxt.SetAlignment(ALIGN_LEFT, ALIGN_TOP);
+	achTxt.SetPosition(264, 353);
+	achTxt.SetMaxWidth(328);
+
+	DetailBtn playBtn(&btnOutline, &btnOutlineOver, "Play", 22, &btnSoundOver, &btnSoundClick);
+	DetailBtn achBtn(&btnOutline, &btnOutlineOver, "Achievements", 22, &btnSoundOver, &btnSoundClick);
+	DetailBtn closeBtn(&btnOutline, &btnOutlineOver, "Close", 22, &btnSoundOver, &btnSoundClick);
+	playBtn.Bottom(-204);
+	achBtn.Bottom(0);
+	closeBtn.Bottom(204);
+	closeBtn.btn.SetTrigger(&trigB);
+	closeBtn.btn.SetTrigger(&trigClose);
+
+	detailsWin.Append(&detBg);
+	detailsWin.Append(&detBand);
+	detailsWin.Append(&nameTxt);
+	detailsWin.Append(&subTxt);
+	for(int k = 0; k < 3; k++)
+	{
+		for(int s = 0; s < 3; s++)
+			detailsWin.Append(&shapes[k][s]);
+		detailsWin.Append(&slotNone[k]);
+		detailsWin.Append(&slotImg[k]);
+		detailsWin.Append(&slotCaption[k]);
+	}
+	for(int i = 0; i < 8; i++)
+	{
+		detailsWin.Append(&rows[i]->label);
+		detailsWin.Append(&rows[i]->value);
+	}
+	detailsWin.Append(&achLabel);
+	detailsWin.Append(&barBg);
+	detailsWin.Append(&barFill);
+	detailsWin.Append(&achTxt);
+	detailsWin.Append(&infoHint);
+	detailsWin.Append(&infoBtn.btn);
+	detailsWin.Append(&imagesBtn.btn);
+	detailsWin.Append(&playBtn.btn);
+	detailsWin.Append(&achBtn.btn);
+	detailsWin.Append(&closeBtn.btn);
+
+	// ================= achievements page =================
+	GuiWindow listWin(DET_W, DET_H);
+	listWin.SetAlignment(ALIGN_CENTRE, ALIGN_MIDDLE);
+	GuiImage listBg(DET_W, DET_H, colPanel);
+	GuiImage listBand(DET_W, 48, colBand);
+	GuiText headTxt(NULL, 22, colWhite);
+	headTxt.SetAlignment(ALIGN_LEFT, ALIGN_TOP);
+	headTxt.SetPosition(24, 10);
+	headTxt.SetMaxWidth(430);
+	GuiText pageTxt(NULL, 15, (GXColor){190, 196, 206, 255});
+	pageTxt.SetAlignment(ALIGN_RIGHT, ALIGN_TOP);
+	pageTxt.SetPosition(-24, 16);
+	GuiText sumTxt(NULL, 15, colText);
+	sumTxt.SetAlignment(ALIGN_LEFT, ALIGN_TOP);
+	sumTxt.SetPosition(24, 54);
+	sumTxt.SetMaxWidth(568);
+	GuiImage sumBg(568, 8, (GXColor){214, 218, 224, 255});
+	sumBg.SetAlignment(ALIGN_LEFT, ALIGN_TOP);
+	sumBg.SetPosition(24, 76);
+	GuiImage sumFill(568, 8, colGreen);
+	sumFill.SetAlignment(ALIGN_LEFT, ALIGN_TOP);
+	sumFill.SetPosition(24, 76);
+	GuiText statusTxt(NULL, 20, colMuted);
+	statusTxt.SetAlignment(ALIGN_CENTRE, ALIGN_MIDDLE);
+	statusTxt.SetWrap(true, 520);
+	AchRow achRows[ACH_ROWS];
+	for(int i = 0; i < ACH_ROWS; i++)
+		achRows[i].buf = MEM_ALLOC(64 * 64 * 4);
+	listWin.Append(&listBg);
+	listWin.Append(&listBand);
+	listWin.Append(&headTxt);
+	listWin.Append(&pageTxt);
+	listWin.Append(&sumTxt);
+	listWin.Append(&sumBg);
+	listWin.Append(&sumFill);
+	listWin.Append(&statusTxt);
+	for(int i = 0; i < ACH_ROWS; i++)
+	{
+		achRows[i].Place(92 + i * 55);
+		achRows[i].Append(listWin);
+	}
+	DetailBtn prevBtn(&btnOutline, &btnOutlineOver, "Previous", 22, &btnSoundOver, &btnSoundClick);
+	DetailBtn nextBtn(&btnOutline, &btnOutlineOver, "Next", 22, &btnSoundOver, &btnSoundClick);
+	DetailBtn backBtn(&btnOutline, &btnOutlineOver, "Back", 22, &btnSoundOver, &btnSoundClick);
+	prevBtn.Bottom(-204);
+	nextBtn.Bottom(0);
+	backBtn.Bottom(204);
+	backBtn.btn.SetTrigger(&trigB);
+	backBtn.btn.SetTrigger(&trigClose);
+	GuiButton upBtn(1, 1), downBtn(1, 1);   // invisible: up / down turn the pages
+	upBtn.SetSelectable(false);
+	downBtn.SetSelectable(false);
+	upBtn.SetTrigger(&trigPrev);
+	downBtn.SetTrigger(&trigNext);
+	listWin.Append(&prevBtn.btn);
+	listWin.Append(&nextBtn.btn);
+	listWin.Append(&backBtn.btn);
+	listWin.Append(&upBtn);
+	listWin.Append(&downBtn);
+
+	// Progress and error windows change the state of the whole main window,
+	// and with it every button of this one: put this window's state back, with
+	// one button selected. (Call with the GUI halted.)
+	struct ModalFocus
+	{
+		static void Apply(GuiWindow &w, GuiButton &sel)
+		{
+			mainWindow->SetState(STATE_DISABLED);   // the screen below stays out of play
+			mainWindow->ChangeFocus(&w);            // selects the topmost button (Info)...
+			w.SetState(STATE_DEFAULT);              // ...so clear every selection...
+			sel.SetState(STATE_SELECTED);           // ...and select only the wanted one
+		}
+	};
+
+	CancelAction();
+	HaltGui();
+	mainWindow->SetState(STATE_DISABLED);
+	mainWindow->Append(&detailsWin);
+	ModalFocus::Apply(detailsWin, playBtn.btn);   // Play is the button selected on arrival
+	ResumeGui();
+
+	bool play = false, done = false, inList = false;
+	int page = 0, shownPage = -1, shownState = -2, lastDetState = -2;
+	int prefetch = 0;   // next badge to fetch ahead of its page
+	u64 waitStart = 0;
+
+	// the achievements (if the network is already up, do not wait for a click)
+	if(hashed && GCSettings.RAEnabled && GCSettings.RAUser[0] && GCSettings.RAToken[0] && NetworkStatus() == 2)
+	{
+		RA_BrowseOpen(hash);
+		waitStart = gettime();
+		HaltGui();
+		ModalFocus::Apply(detailsWin, playBtn.btn);   // a network window may have come and gone
+		ResumeGui();
+	}
+
+	while(!done && !ExitRequested && !ShutdownRequested)
+	{
+		usleep(THREAD_SLEEP);
+		RA_Idle();
+
+		int state = hashed ? RA_BrowseState() : RA_BROWSE_FAILED;
+		if(state == RA_BROWSE_LOADING && diff_sec(waitStart, gettime()) >= 35)
+		{
+			RA_BrowseAbort(gettext("The server took too long to answer. Try again later."));
+			state = RA_BROWSE_FAILED;
+		}
+
+		if(!inList)
+		{
+			// the details page
+			if(state != lastDetState)
+			{
+				lastDetState = state;
+				const RA_BrowseSummary *s = RA_BrowseGetSummary();
+				int fill = 0;
+				if(!GCSettings.RAEnabled)
+					achTxt.SetText(gettext("Off (Settings > Network)"));
+				else if(!hashed)
+					achTxt.SetText(gettext("This file could not be identified."));
+				else if(state == RA_BROWSE_NONE)
+					achTxt.SetText(gettext("Press Achievements to check them."));
+				else if(state == RA_BROWSE_LOADING)
+					achTxt.SetText(gettext("Checking achievements..."));
+				else if(state == RA_BROWSE_READY && s->total > 0)
+				{
+					snprintf(line, sizeof(line), gettext("%u of %u unlocked, %u of %u points"),
+						(unsigned)s->unlocked, (unsigned)s->total, (unsigned)s->pointsUnlocked, (unsigned)s->pointsTotal);
+					achTxt.SetText(line);
+					fill = (int)((376ull * s->unlocked / s->total) & ~3ull);
+				}
+				else if(state == RA_BROWSE_READY)
+					achTxt.SetText(gettext("No achievements for this game."));
+				else
+					achTxt.SetText(RA_BrowseMessage());
+				barBg.SetVisible(fill > 0);
+				barFill.SetVisible(fill > 0);
+				if(fill > 0)
+					barFill.SetSize(fill, 12);
+			}
+
+			if(infoBtn.btn.GetState() == STATE_CLICKED)
+			{
+				infoBtn.btn.ResetState();
+				bool ok = Meta_Download();
+				HaltGui();
+				ModalFocus::Apply(detailsWin, playBtn.btn);
+				ResumeGui();
+				if(ok)
+				{
+					haveMeta = Meta_Lookup(crc, meta);
+					snprintf(line, sizeof(line), "%s", browserList[browser.selIndex].filename);
+					MetaFill::Apply(meta, haveMeta, rowDev, rowPub, rowYear, rowGenre, rowPlayers, subTxt, line);
+					infoHint.SetText(haveMeta ? NULL : gettext("This game is not in the database."));
+					infoBtn.txt.SetText(gettext(haveMeta ? "Update info" : "Get info"));
+				}
+			}
+			else if(imagesBtn.btn.GetState() == STATE_CLICKED)
+			{
+				imagesBtn.btn.ResetState();
+				bool got = DownloadImagesOfSelection();
+				HaltGui();
+				ModalFocus::Apply(detailsWin, playBtn.btn);
+				ResumeGui();
+				if(got)
+				{
+					coversChanged = true;
+					SlotLoader::Load(imgBuffer, slotImg, slotNone, shapes);
+					haveMeta = Meta_Lookup(crc, meta);   // game information may have come along
+					snprintf(line, sizeof(line), "%s", browserList[browser.selIndex].filename);
+					MetaFill::Apply(meta, haveMeta, rowDev, rowPub, rowYear, rowGenre, rowPlayers, subTxt, line);
+					infoBtn.txt.SetText(gettext(haveMeta ? "Update info" : "Get info"));
+				}
+			}
+			else if(achBtn.btn.GetState() == STATE_CLICKED)
+			{
+				achBtn.btn.ResetState();
+				if(hashed && (state == RA_BROWSE_NONE || state == RA_BROWSE_FAILED))
+				{
+					RA_BrowseOpen(hash);
+					waitStart = gettime();
+				}
+				page = 0;
+				shownPage = -1;
+				shownState = -2;
+				HaltGui();
+				mainWindow->Remove(&detailsWin);
+				mainWindow->Append(&listWin);
+				ModalFocus::Apply(listWin, backBtn.btn);
+				ResumeGui();
+				inList = true;
+			}
+			else if(playBtn.btn.GetState() == STATE_CLICKED)
+			{
+				play = true;
+				done = true;
+			}
+			else if(closeBtn.btn.GetState() == STATE_CLICKED)
+				done = true;
+			continue;
+		}
+
+		// the achievements page
+		int count = RA_BrowseCount();
+		int pages = count ? (count + ACH_ROWS - 1) / ACH_ROWS : 1;
+
+		if(prevBtn.btn.GetState() == STATE_CLICKED || upBtn.GetState() == STATE_CLICKED)
+		{
+			prevBtn.btn.ResetState();
+			upBtn.ResetState();
+			if(page > 0) page--;
+		}
+		else if(nextBtn.btn.GetState() == STATE_CLICKED || downBtn.GetState() == STATE_CLICKED)
+		{
+			nextBtn.btn.ResetState();
+			downBtn.ResetState();
+			if(page < pages - 1) page++;
+		}
+		else if(backBtn.btn.GetState() == STATE_CLICKED)
+		{
+			backBtn.btn.ResetState();
+			HaltGui();
+			mainWindow->Remove(&listWin);
+			mainWindow->Append(&detailsWin);
+			ModalFocus::Apply(detailsWin, achBtn.btn);
+			ResumeGui();
+			inList = false;
+			lastDetState = -2;
+			continue;
+		}
+
+		if(page != shownPage || state != shownState)
+		{
+			shownPage = page;
+			shownState = state;
+			if(state == RA_BROWSE_READY && count > 0)
+			{
+				const RA_BrowseSummary *s = RA_BrowseGetSummary();
+				headTxt.SetText(RA_BrowseTitle()[0] ? RA_BrowseTitle() : browserList[browser.selIndex].displayname);
+				snprintf(line, sizeof(line), gettext("%u of %u unlocked, %u of %u points"),
+					(unsigned)s->unlocked, (unsigned)s->total, (unsigned)s->pointsUnlocked, (unsigned)s->pointsTotal);
+				sumTxt.SetText(line);
+				int fill = (int)((568ull * s->unlocked / (s->total ? s->total : 1)) & ~3ull);
+				sumFill.SetVisible(fill > 0);
+				if(fill > 0)
+					sumFill.SetSize(fill, 8);
+				sumBg.SetVisible(true);
+				snprintf(line, sizeof(line), gettext("Page %d / %d"), page + 1, pages);
+				pageTxt.SetText(line);
+				statusTxt.SetText(NULL);
+				for(int i = 0; i < ACH_ROWS; i++)
+				{
+					const RA_Ach *a = RA_BrowseGet(page * ACH_ROWS + i);
+					if(a)
+						achRows[i].Fill(a);
+					else
+						achRows[i].Clear();
+				}
+			}
+			else
+			{
+				headTxt.SetText(browserList[browser.selIndex].displayname);
+				pageTxt.SetText(NULL);
+				sumTxt.SetText(NULL);
+				sumBg.SetVisible(false);
+				sumFill.SetVisible(false);
+				for(int i = 0; i < ACH_ROWS; i++)
+					achRows[i].Clear();
+				if(state == RA_BROWSE_LOADING)
+					statusTxt.SetText(gettext("Loading achievements..."));
+				else if(state == RA_BROWSE_READY)
+					statusTxt.SetText(gettext("No achievements for this game."));
+				else
+					statusTxt.SetText(hashed ? RA_BrowseMessage() : gettext("This file could not be identified."));
+			}
+		}
+
+			// badges: downloaded in the background, shown as they arrive
+			if(inList && state == RA_BROWSE_READY)
+			{
+				for(int i = 0; i < ACH_ROWS; i++)
+				{
+					int idx = page * ACH_ROWS + i;
+					if(idx >= count || achRows[i].loadedIdx == idx)
+						continue;
+					char bpath[MAXPATHLEN];
+					int bw, bh;
+					if(RA_BrowseBadge(idx, bpath, sizeof(bpath)) && DecodePNGFromFile(bpath, &bw, &bh, achRows[i].buf, 64, 64))
+					{
+						HaltGui();
+						achRows[i].ShowBadge(bw, bh, idx);
+						ResumeGui();
+					}
+				}
+				// the page on screen is complete: fetch the following badges, one at a time
+				bool pageDone = true;
+				for(int i = 0; i < ACH_ROWS; i++)
+					if(page * ACH_ROWS + i < count && achRows[i].loadedIdx != page * ACH_ROWS + i)
+						pageDone = false;
+				if(pageDone && prefetch < count)
+				{
+					char pp[MAXPATHLEN];
+					if(RA_BrowseBadge(prefetch, pp, sizeof(pp)))
+						prefetch++;
+				}
+			}
+	}
+
+	HaltGui();
+	mainWindow->Remove(inList ? (GuiElement *)&listWin : (GuiElement *)&detailsWin);
+	mainWindow->SetState(STATE_DEFAULT);
+	ResumeGui();
+	RA_BrowseClose();
+	for(int k = 0; k < 3; k++)
+		MEM_DEALLOC(imgBuffer[k]);
+	for(int i = 0; i < ACH_ROWS; i++)
+		MEM_DEALLOC(achRows[i].buf);
+	return play;
+}
+
+
 static int MenuGameSelectionSidebar()
 {
 	int menu = MENU_NONE;
@@ -1200,6 +2095,10 @@ static int MenuGameSelectionSidebar()
 	titleTxt.SetPosition(180, 36);
 	titleTxt.SetMaxWidth(300);
 
+	NetIcon netIcon;
+	netIcon.img.SetAlignment(ALIGN_RIGHT, ALIGN_TOP);
+	netIcon.img.SetPosition(-30, 40);
+
 	GuiText hintTxt("A: Open     Minus: Change preview     Plus: Download", 16, colMuted);
 	hintTxt.SetAlignment(ALIGN_LEFT, ALIGN_BOTTOM);
 	hintTxt.SetPosition(180, -44);
@@ -1249,6 +2148,7 @@ static int MenuGameSelectionSidebar()
 	btnLogo->SetAlignment(ALIGN_LEFT, ALIGN_TOP);
 	btnLogo->SetPosition(16, 24);
 	mainWindow->Append(&titleTxt);
+	mainWindow->Append(&netIcon.img);
 	mainWindow->Append(&hintTxt);
 	mainWindow->Append(&countTxt);
 	mainWindow->Append(&gameBrowser);
@@ -1273,6 +2173,7 @@ static int MenuGameSelectionSidebar()
 	while(menu == MENU_NONE)
 	{
 		usleep(THREAD_SLEEP);
+		netIcon.Update(gettime());
 
 		if(selectLoadedFile == 2)
 		{
@@ -1287,6 +2188,11 @@ static int MenuGameSelectionSidebar()
 			{
 				gameBrowser.fileList[i]->ResetState();
 				int r = OpenBrowserSelection();
+				if(detailsCoversChanged)
+				{
+					detailsCoversChanged = false;
+					previousBrowserIndex = -1;   // reload the preview
+				}
 				if(r == BROWSER_FOLDER_CHANGED)
 				{
 					gameBrowser.ResetState();
@@ -1350,6 +2256,7 @@ static int MenuGameSelectionSidebar()
 			if(CoverDownloadPrompt())
 				previousBrowserIndex = -1;   // reload the preview
 		}
+
 	}
 
 	HaltParseThread();
@@ -1357,6 +2264,7 @@ static int MenuGameSelectionSidebar()
 	ResetBrowser();
 	mainWindow->Remove(&navWindow);
 	mainWindow->Remove(&titleTxt);
+	mainWindow->Remove(&netIcon.img);
 	mainWindow->Remove(&hintTxt);
 	mainWindow->Remove(&countTxt);
 	mainWindow->Remove(&gameBrowser);
@@ -1415,6 +2323,10 @@ static int MenuGameSelectionConsole()
 	GuiText clockTxt(NULL, 22, colText);
 	clockTxt.SetAlignment(ALIGN_RIGHT, ALIGN_TOP);
 	clockTxt.SetPosition(-44, 38);
+
+	NetIcon netIcon;
+	netIcon.img.SetAlignment(ALIGN_RIGHT, ALIGN_TOP);
+	netIcon.img.SetPosition(-116, 36);
 
 	GuiText sectionTxt("Choose Game", 18, colMuted);
 	sectionTxt.SetAlignment(ALIGN_LEFT, ALIGN_TOP);
@@ -1478,6 +2390,7 @@ static int MenuGameSelectionConsole()
 	btnLogo->SetAlignment(ALIGN_LEFT, ALIGN_TOP);
 	btnLogo->SetPosition(30, 24);
 	mainWindow->Append(&clockTxt);
+	mainWindow->Append(&netIcon.img);
 	mainWindow->Append(&sectionTxt);
 	mainWindow->Append(&countTxt);
 	mainWindow->Append(&coverBrowser);
@@ -1510,6 +2423,13 @@ static int MenuGameSelectionConsole()
 			{
 				coverBrowser.coverList[i]->ResetState();
 				int r = OpenBrowserSelection();
+				if(detailsCoversChanged)
+				{
+					detailsCoversChanged = false;
+					for(int s=0; s < COVER_SLOTS; s++)
+						slotIdx[s] = -1;   // decode the new covers
+					coverBrowser.TriggerUpdate();
+				}
 				if(r == BROWSER_FOLDER_CHANGED)
 				{
 					coverBrowser.ResetState();
@@ -1604,6 +2524,8 @@ static int MenuGameSelectionConsole()
 			}
 		}
 
+		netIcon.Update(nowTicks);
+
 		if(coversBtn.GetState() == STATE_CLICKED)
 		{
 			coversBtn.ResetState();
@@ -1614,6 +2536,7 @@ static int MenuGameSelectionConsole()
 				coverBrowser.TriggerUpdate();
 			}
 		}
+
 
 		if(settingsBtn.btn.GetState() == STATE_CLICKED)
 			menu = MENU_SETTINGS;
@@ -1650,6 +2573,7 @@ static int MenuGameSelectionConsole()
 	HaltGui();
 	ResetBrowser();
 	mainWindow->Remove(&clockTxt);
+	mainWindow->Remove(&netIcon.img);
 	mainWindow->Remove(&sectionTxt);
 	mainWindow->Remove(&countTxt);
 	mainWindow->Remove(&coverBrowser);
@@ -1682,6 +2606,10 @@ static int MenuGameSelectionClassic()
 	GuiText titleTxt("Choose Game", 22, (GXColor){43, 47, 54, 255});
 	titleTxt.SetAlignment(ALIGN_LEFT, ALIGN_TOP);
 	titleTxt.SetPosition(50,50);
+
+	NetIcon netIcon;
+	netIcon.img.SetAlignment(ALIGN_RIGHT, ALIGN_TOP);
+	netIcon.img.SetPosition(-(50 + btnLogo->GetWidth() + 14), 30);
 
 	GuiSound btnSoundOver(button_over_pcm, button_over_pcm_size, SOUND_PCM);
 	GuiSound btnSoundClick(button_click_pcm, button_click_pcm_size, SOUND_PCM);
@@ -1799,6 +2727,7 @@ static int MenuGameSelectionClassic()
 	btnLogo->SetAlignment(ALIGN_RIGHT, ALIGN_TOP);
 	btnLogo->SetPosition(-50, 24);
 	mainWindow->Append(&titleTxt);
+	mainWindow->Append(&netIcon.img);
 	mainWindow->Append(&gameBrowser);
 	mainWindow->Append(&buttonWindow);
 	mainWindow->Append(&bgPreviewBtn);
@@ -1818,6 +2747,7 @@ static int MenuGameSelectionClassic()
 	while(menu == MENU_NONE)
 	{
 		usleep(THREAD_SLEEP);
+		netIcon.Update(gettime());
 		
 		if(selectLoadedFile == 2)
 		{
@@ -1856,7 +2786,7 @@ static int MenuGameSelectionClassic()
 					
 					ResumeGui();
 				}
-				else
+				else if(ProceedToLoad())
 				{
 					mainWindow->SetState(STATE_DISABLED);
 					SavePrefs(SILENT);
@@ -1864,6 +2794,11 @@ static int MenuGameSelectionClassic()
 						menu = MENU_EXIT;
 					else
 						mainWindow->SetState(STATE_DEFAULT);
+				}
+				else if(detailsCoversChanged)
+				{
+					detailsCoversChanged = false;
+					previousBrowserIndex = -1;   // reload the preview
 				}
 			}
 		}
@@ -1907,12 +2842,14 @@ static int MenuGameSelectionClassic()
 			if(CoverDownloadPrompt())
 				previousBrowserIndex = -1;   // reload the preview
 		}
+
 	}
 
 	HaltParseThread(); // halt parsing
 	HaltGui();
 	ResetBrowser();
 	mainWindow->Remove(&titleTxt);
+	mainWindow->Remove(&netIcon.img);
 	mainWindow->Remove(&buttonWindow);
 	mainWindow->Remove(&gameBrowser);
 	mainWindow->Remove(&bgPreviewBtn);
@@ -5364,6 +6301,7 @@ static int MenuSettingsMenu()
 	sprintf(options.name[i++], "Hide New SRAM button");
 	sprintf(options.name[i++], "Display Virtual Memory");
 	sprintf(options.name[i++], "Menu Layout");
+	sprintf(options.name[i++], "Game Details");
 	options.length = i;
 
 	for(i=0; i < options.length; i++)
@@ -5463,6 +6401,9 @@ static int MenuSettingsMenu()
 			case 9:
 				GCSettings.MenuLayout = (GCSettings.MenuLayout + 1) % MENU_LAYOUT_COUNT;
 				break;
+			case 10:
+				GCSettings.GameDetails ^= 1;
+				break;
 			case 8:
 				GCSettings.DisplayVM ^= 1;
 				break;
@@ -5559,6 +6500,8 @@ static int MenuSettingsMenu()
 			else
 				sprintf (options.value[9], "Sidebar");
 
+			sprintf (options.value[10], "%s", GCSettings.GameDetails ? "On" : "Off");
+
 			optionBrowser.TriggerUpdate();
 		}
 
@@ -5588,6 +6531,7 @@ static int MenuSettingsNetwork()
 	OptionList options;
 	sprintf(options.name[i++], "RetroAchievements");
 	sprintf(options.name[i++], "RetroAchievements Account");
+	sprintf(options.name[i++], "Connect at start");
 	sprintf(options.name[i++], "SMB Share IP");
 	sprintf(options.name[i++], "SMB Share Name");
 	sprintf(options.name[i++], "SMB Share Username");
@@ -5676,18 +6620,22 @@ static int MenuSettingsNetwork()
 				break;
 
 			case 2:
-				OnScreenKeyboard(GCSettings.smbip, 80);
+				GCSettings.NetAuto ^= 1;
 				break;
 
 			case 3:
-				OnScreenKeyboard(GCSettings.smbshare, 20);
+				OnScreenKeyboard(GCSettings.smbip, 80);
 				break;
 
 			case 4:
-				OnScreenKeyboard(GCSettings.smbuser, 20);
+				OnScreenKeyboard(GCSettings.smbshare, 20);
 				break;
 
 			case 5:
+				OnScreenKeyboard(GCSettings.smbuser, 20);
+				break;
+
+			case 6:
 				OnScreenKeyboard(GCSettings.smbpwd, 20);
 				break;
 		}
@@ -5697,10 +6645,11 @@ static int MenuSettingsNetwork()
 			firstRun = false;
 			snprintf (options.value[0], 19, "%s", GCSettings.RAEnabled ? "On" : "Off");
 			snprintf (options.value[1], 31, "%s", RA_LoggedIn() ? GCSettings.RAUser : "Not logged in");
-			snprintf (options.value[2], 25, "%s", GCSettings.smbip);
-			snprintf (options.value[3], 19, "%s", GCSettings.smbshare);
-			snprintf (options.value[4], 19, "%s", GCSettings.smbuser);
-			snprintf (options.value[5], 19, "%s", GCSettings.smbpwd);
+			snprintf (options.value[2], 19, "%s", GCSettings.NetAuto ? "On" : "Off");
+			snprintf (options.value[3], 25, "%s", GCSettings.smbip);
+			snprintf (options.value[4], 19, "%s", GCSettings.smbshare);
+			snprintf (options.value[5], 19, "%s", GCSettings.smbuser);
+			snprintf (options.value[6], 19, "%s", GCSettings.smbpwd);
 			optionBrowser.TriggerUpdate();
 		}
 
@@ -5798,6 +6747,9 @@ MainMenu (int menu)
 	if(firstRun) {
 		if(!LoadPrefs())
 			SavePrefs(SILENT);
+#ifdef HW_RVL
+		LoadFallbackFonts();
+#endif
 	}
 
 #ifdef HW_RVL

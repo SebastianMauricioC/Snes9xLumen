@@ -31,12 +31,16 @@ Covers downloaded by the app itself (Plus on the game list). Screens captured in
   - **Console**: three big cover cards with round buttons, like a console home screen.
   - **Classic**: the original Snes9x RX screen.
 - **Online preview images**: press **Plus** (GameCube: Y) on the game list to
-  download the image the preview shows (Minus switches it): box covers,
-  screenshots or title screens, for the selected game or every game in the
+  download the box cover, screenshot and title screen together (Minus still
+  switches the preview), for the selected game or every game in the
   folder, from the [libretro thumbnails](https://github.com/libretro-thumbnails/Nintendo_-_Super_Nintendo_Entertainment_System)
   (the images RetroArch uses). ROMs are matched by name, also GoodTools names
   and translations; hacks and homebrew usually have none. Over HTTPS, with
   [BearSSL](https://bearssl.org) built in, so the console's date must be right.
+- **Game details screen**: press A on a game to see its cover, screenshot and
+  artwork, developer, publisher, year, genre and players (from the libretro
+  database), and to check its RetroAchievements list with badges before playing.
+  Switch it off with Settings > Menu > Game Details.
 - **RetroAchievements** (softcore): turn it on and log in under Settings >
   Network; the game is recognised when you load it, and unlocks show as pop-ups
   over the game. See [docs/RetroAchievements.md](docs/RetroAchievements.md).

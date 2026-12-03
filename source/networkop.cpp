@@ -25,6 +25,8 @@ char wiiIP[16] = { 0 };
 
 #ifdef HW_RVL
 static int netHalt = 0;
+static int autoTries = 0;        // background connection attempts since the last success
+static bool autoStarted = false; // the first attempt is made when the menu first asks the state
 
 /****************************************************************************
  * InitializeNetwork
@@ -40,16 +42,20 @@ static void * netcb (void *arg)
 	int retry;
 	int wait;
 	static bool prevInit = false;
+	static bool needClean = false; // an attempt failed: the launcher may have left the network half set up
 
 	while(netHalt != 2)
 	{
-		retry = 5;
+		int cleanups = 0;
+		retry = 6;
 		
 		while (retry>0 && (netHalt != 2))
 		{			
-			if(prevInit) 
+			if(prevInit || (needClean && cleanups < 2))
 			{
 				int i;
+				needClean = false;
+				cleanups++;
 				net_deinit();
 				for(i=0; i < 400 && (netHalt != 2); i++) // 10 seconds to try to reset
 				{
@@ -73,6 +79,7 @@ static void * netcb (void *arg)
 			{
 				sleep(1);
 				retry--;
+				needClean = true;
 				continue;
 			}
 
@@ -87,6 +94,7 @@ static void * netcb (void *arg)
 
 			if(res==0) break;
 			retry--;
+			needClean = true;
 			usleep(2000);
 		}
 		if (res == 0)
@@ -98,6 +106,7 @@ static void * netcb (void *arg)
 				strcpy(wiiIP, inet_ntoa(hostip));
 				networkInit = true;	
 				prevInit = true;
+				autoTries = 0;
 			}
 		}
 		if(netHalt != 2) LWP_SuspendThread(networkthread);
@@ -140,6 +149,51 @@ void StopNetworkThread()
 
 #endif
 
+/* 0: network not started, 1: connecting, 2: connected. No IPC calls: safe to ask every frame. */
+int NetworkStatus()
+{
+#ifdef HW_RVL
+	static u64 lastCheck = 0;
+	u64 now = gettime();
+
+	// Connecting: the network thread is working (also the first attempt,
+	// started here the first time the menu asks).
+	if(networkthread != LWP_THREAD_NULL && !LWP_ThreadIsSuspended(networkthread))
+	{
+		lastCheck = now;
+		return 1;
+	}
+	// Connecting at start is a setting (Settings > Network).
+	bool wantAuto = GCSettings.NetAuto;
+	if(wantAuto && !autoStarted)
+	{
+		autoStarted = true;
+		autoTries = 1;
+		lastCheck = now;
+		StartNetworkThread();
+		return 1;
+	}
+
+	// Every 5 seconds: does the console still have an IP address (one quick
+	// system call)? If not, reconnect in the background, up to 3 times.
+	if(lastCheck == 0)
+		lastCheck = now;
+	else if(diff_sec(lastCheck, now) >= 5)
+	{
+		lastCheck = now;
+		if(networkInit && net_gethostip() == 0)
+			networkInit = false;
+		if(wantAuto && !networkInit && autoTries < 3)
+		{
+			autoTries++;
+			StartNetworkThread();
+			return 1;
+		}
+	}
+#endif
+	return networkInit ? 2 : 0;
+}
+
 bool InitializeNetwork(bool silent)
 {
 #ifdef HW_RVL
@@ -168,7 +222,7 @@ bool InitializeNetwork(bool silent)
 		{
 			usleep(50 * 1000);
 
-			if(diff_sec(start, gettime()) > 10) // wait for 10 seconds max for net init
+			if(diff_sec(start, gettime()) > 20) // wait for 20 seconds max for net init
 				break;
 		}
 #else
