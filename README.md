@@ -12,7 +12,7 @@ and fixes several crashes.
 Snes9x Lumen by Sebastián Mauricio Cabrera ([SebastianMauricioC](https://github.com/SebastianMauricioC)).
 
 <p align="center">
-  <img src="docs/screenshots/console.png" width="640" alt="Console layout: big cover cards for EarthBound, Kirby Super Star and Zelda, with round buttons">
+  <img src="docs/screenshots/console.png" width="640" alt="Console layout: big cover cards for Super Mario World, Yoshi's Island and Super Metroid, with the Wi-Fi icon and a clock">
 </p>
 
 | Sidebar layout | Classic layout |
@@ -21,7 +21,11 @@ Snes9x Lumen by Sebastián Mauricio Cabrera ([SebastianMauricioC](https://github
 | **Settings** | **Settings > Menu** |
 | <img src="docs/screenshots/settings.png" width="400" alt="Settings sections with icons"> | <img src="docs/screenshots/settings_menu.png" width="400" alt="Menu settings list"> |
 
-Covers downloaded by the app itself (Plus on the game list). Screens captured in Dolphin.
+| **Game details** (press A on a game) | **Achievements**, with badges |
+|:---:|:---:|
+| <img src="docs/screenshots/details.png" width="400" alt="Game details screen for Super Metroid: cover, screenshot, artwork, developer, year, genre and players"> | <img src="docs/screenshots/achievements.png" width="400" alt="RetroAchievements list for Kirby Super Star with badges, points and locked state"> |
+
+Covers, screenshots and artwork downloaded by the app itself (Plus on the game list). Screens captured in Dolphin.
 
 ## What's new in Snes9x Lumen
 
