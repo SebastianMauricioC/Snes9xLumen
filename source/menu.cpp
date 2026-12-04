@@ -1307,6 +1307,22 @@ static u8 *ReadRomForDetails(u32 &off, u32 &size)
 	u32 cap = (u32)st.st_size + 0x20;   // just the file, not the 8 MB the game loader reserves
 	if(cap > Memory.MAX_ROM_SIZE + 0x200)
 		cap = Memory.MAX_ROM_SIZE + 0x200;
+	// a .zip is unpacked into the buffer: it must hold the uncompressed ROM,
+	// whose size the first entry's header gives (offset 22; 0 when a data
+	// descriptor follows: then reserve the largest ROM)
+	{
+		FILE *zf = fopen(path, "rb");
+		if(zf)
+		{
+			unsigned char hd[32];
+			if(fread(hd, 1, 32, zf) == 32 && IsZipFile((char *)hd))
+			{
+				u32 un = hd[22] | (hd[23] << 8) | (hd[24] << 16) | ((u32)hd[25] << 24);
+				cap = (un > 0 && un <= Memory.MAX_ROM_SIZE + 0x200) ? un + 0x20 : Memory.MAX_ROM_SIZE + 0x200;
+			}
+			fclose(zf);
+		}
+	}
 	u8 *buf = (u8 *)mem2_malloc(cap);
 	if(!buf)
 		return NULL;
